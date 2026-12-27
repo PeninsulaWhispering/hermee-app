@@ -1,0 +1,66 @@
+# 鹤觅Agent（HermeeAgent）
+
+Hermes Agent 的第三方鸿蒙（HarmonyOS）客户端，用 ArkTS 原生编写。
+
+连接你自己部署的 Hermes Agent 网关，在手机上收发消息、查看会话与工具调用、审批操作请求，界面支持浅色/深色主题与气泡自定义配色。
+
+> 本应用不是模型服务提供者，不运营任何中转服务器：首次使用需填写你自己（或你所在组织）部署的 Hermes 网关地址并登录。
+
+![license](https://img.shields.io/badge/license-MIT-2b74ff) ![platform](https://img.shields.io/badge/platform-HarmonyOS-2b74ff) ![sdk](https://img.shields.io/badge/SDK-API%2026-555)
+
+![鹤觅Agent 横幅](docs/screenshots/banner.png)
+
+![界面展示](docs/screenshots/showcase.png)
+
+## 功能
+
+- 对话：流式输出、Markdown 渲染、代码块、工具调用卡片、审批/追问交互、会话内搜索
+- 会话：搜索、筛选（全部/运行中/未读）、置顶、重命名、归档、多选删除
+- 外观：浅色/深色主题、强调色、聊天气泡自定义配色、字号缩放、列表密度
+- 连接：自建网关地址/端口/账号登录，公网强制 HTTPS，局域网 HTTP 连接前弹确认
+- 安全：登录凭据保存在系统安全存储（可选系统密码保险箱），不在普通配置里存明文
+- 隐私：首启隐私同意门、应用内用户协议与隐私政策、可随时退出登录
+
+## 安全与隐私
+
+- 不收集个人信息，不接入第三方统计/广告/推送 SDK
+- 详见 [PRIVACY.md](PRIVACY.md)
+
+## 安装（HarmonyOS 真机）
+
+华为对非应用市场分发的限制：**用发布证书签名的包不能直接安装**，需要开发者模式 + 电脑侧载，或直接用 DevEco Studio 打开源码运行（自动签名）。
+
+三种方式见 [INSTALL.md](INSTALL.md)。
+
+## 从源码构建
+
+需要 DevEco Studio 6（HarmonyOS SDK API 26 / 26.0.1）。
+
+1. DevEco Studio 打开本目录
+2. File → Project Structure → Signing Configs → 勾选 *Automatically generate signature*（登录华为开发者账号）
+3. 连接手机（开启开发者模式与 USB 调试），点 Run 即可安装到真机
+
+命令行构建（需先在 DevEco 里生成好调试签名）：
+
+```bash
+hvigorw assembleHap --mode module -p product=default -p buildMode=release
+```
+
+## 目录结构
+
+```
+AppScope/           应用级配置（包名 com.hermee.app、版本、图标）
+entry/              主模块（ArkTS 源码、资源、module.json5）
+docs/screenshots/   商店截图
+tools/              图标生成、商店海报生成、签名辅助脚本
+PRIVACY.md          隐私政策
+INSTALL.md          安装方式说明
+```
+
+## 维护者
+
+[@PeninsulaWhispering](https://github.com/PeninsulaWhispering)
+
+## 许可证
+
+[MIT](LICENSE)。Hermes Agent 及相关名称归其权利人所有；本应用为其第三方客户端。

@@ -1,0 +1,16 @@
+node_modules/
+oh_modules/
+.hvigor/
+build/
+**/build/
+local.properties
+.idea/
+*.har
+.sign/
+.sign.bak/
+certification/
+dist/
+*.p12
+*.cer
+*.p7b
+*.csr

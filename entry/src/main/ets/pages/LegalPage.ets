@@ -1,0 +1,207 @@
+import common from '@ohos.app.ability.common';
+import router from '@ohos.router';
+import { AppTheme } from '../common/AppTheme';
+
+/**
+ * 上架合规：用户协议 / 隐私政策正文页。
+ * 路由参数 doc = 'privacy' | 'agreement'。首页同意门与「关于」页共用本页。
+ * 文案中的主体名称、联系邮箱、备案号在提交应用市场前替换为真实信息（见 LEGAL_* 常量）。
+ */
+const LEGAL_ENTITY: string = '鹤觅Agent 开源项目维护者';
+const LEGAL_EMAIL: string = '本仓库 GitHub Issues';
+const LEGAL_ICP: string = '未备案（开源侧载版，非应用市场分发）';
+const LEGAL_UPDATE: string = '2026-12-27';
+
+interface Section {
+  h: string;
+  body: string;
+}
+
+const PRIVACY: Array<Section> = [
+  {
+    h: '一、我们是谁',
+    body: '鹤觅Agent（以下称「本应用」）是 Hermes Agent 的第三方鸿蒙客户端，由' + LEGAL_ENTITY + '开发并提供。本应用不是模型服务提供者，不运营任何中转服务器：你需要在首次使用时填写你自己（或你所在组织）部署的 Hermes 网关地址，并用自己的账号登录。'
+  },
+  {
+    h: '二、我们收集哪些信息，为什么收集',
+    body: '1. 服务器地址、端口、用户名：仅保存在你的设备本地（应用私有首选项存储）；登录密码与会话凭据保存在系统安全存储（资产存储）中并加密保护。这些信息仅用于连接你填写的网关并自动续登，不会上传给我们或任何第三方。\n2. 会话凭据（登录 Cookie）：保存于系统安全存储并加密保护，用于保持登录状态。\n3. 对话内容与附件：由你输入或选择，经你填写的服务器地址直接发送到该网关；本应用不设服务器，不中转、不收集、不备份你的对话内容。公网地址必须使用 HTTPS 加密连接；仅当你连接局域网等私网地址时才可能使用未加密连接，此时应用会在连接前明确提示并需你确认。\n4. 麦克风语音：仅在你按住说话时采集，交由系统语音识别能力转为文字后填入输入框；不保存录音，不将音频上传给我们。\n5. 通知与后台运行：回复完成、待审批、待回答的提醒为本机本地通知；仅在「有回复正在生成且应用处于后台」时启用后台长时任务以维持连接，回合结束即停止。\n6. 外观与偏好设置（主题、字号、气泡颜色等）：仅保存在设备本地。'
+  },
+  {
+    h: '三、我们不收集什么',
+    body: '本应用不收集设备标识符、位置、通讯录、短信、剪贴板、相册等信息；不接入任何第三方统计、广告或推送 SDK；不追踪你在其他应用中的行为。'
+  },
+  {
+    h: '四、权限说明',
+    body: '1. 麦克风（ohos.permission.MICROPHONE）：用于按住说话的语音输入。仅在你主动按住说话时申请和使用；拒绝授权不影响文字输入，语音按钮会置灰。\n2. 网络（ohos.permission.INTERNET）：用于连接你填写的 Hermes 网关。\n3. 后台长时任务（ohos.permission.KEEP_BACKGROUND_RUNNING）：仅在有回复正在生成且应用切到后台时启用，保证回复不中断；回复结束、回到前台或退出登录后立即停止。'
+  },
+  {
+    h: '五、信息共享、转让与公开披露',
+    body: '我们不会向任何第三方共享、转让或公开披露你的个人信息。你的对话内容只在你与你在本应用中填写的服务器之间传输；该服务器的数据处理规则由其部署者（你本人或你所在组织）负责。'
+  },
+  {
+    h: '六、传输与存储安全',
+    body: '登录密码、会话凭据等敏感信息保存在系统安全存储中加密保护，不以明文形式写入普通配置文件。与服务器通信时，公网地址强制使用 HTTPS（加密传输）；私网地址若使用 HTTP 明文连接，应用会在连接前明确提示风险并由你确认。'
+  },
+  {
+    h: '七、存储期限与删除方式',
+    body: '本地数据保存在你的设备中，直至你在应用内退出登录、清除数据或卸载本应用；卸载即删除本机全部本地数据。服务器侧的对话记录、账号信息由该网关的管理员管理，本应用无法访问；如需删除服务器侧数据，请通过网关管理员或网关提供的功能处理。'
+  },
+  {
+    h: '八、未成年人保护',
+    body: '本应用面向具备完全民事行为能力的用户。若你是未成年人，请在监护人指导下阅读本政策并使用本应用。'
+  },
+  {
+    h: '九、本政策的更新与联系',
+    body: '本政策更新时我们会在应用内提示。更新日期：' + LEGAL_UPDATE + '。\n如对本政策有疑问或需行使个人信息相关权利，请联系：' + LEGAL_EMAIL + '。\nAPP 备案号：' + LEGAL_ICP + '。'
+  }
+];
+
+const AGREEMENT: Array<Section> = [
+  {
+    h: '一、服务说明',
+    body: '本应用是 Hermes Agent 的第三方鸿蒙客户端，提供你与自建 Hermes 网关之间的对话界面。本应用不提供大模型服务、不提供模型推理算力，对话内容由你连接的网关及其上游模型生成。'
+  },
+  {
+    h: '二、账号与使用',
+    body: '你使用自己在所连接网关上的账号登录，账号的注册、权限与注销由该网关管理员管理。你应妥善保管账号与密码，并对通过你的账号进行的操作负责。'
+  },
+  {
+    h: '三、使用规范',
+    body: '你不得利用本应用制作、上传、传播违反法律法规的内容，不得侵害他人合法权益，不得干扰或破坏本应用及所连接网关的正常运行。'
+  },
+  {
+    h: '四、人工智能生成内容说明',
+    body: '1. 对话回复由人工智能模型生成，可能在界面中以「HERMES」气泡标识其来源，并在内容区域提示「内容由 AI 生成」。\n2. 当你复制、分享或导出 AI 生成内容时，请保留来源说明；不得删除、篡改或伪造生成合成内容的标识。\n3. AI 生成内容可能存在错误或不准确之处，仅供参考，不构成专业意见；请自行核实后使用。\n4. 本应用向你展示的显式标识方式为：助手消息气泡上的「HERMES」徽标，以及对话页底部的「内容由 AI 生成」提示。'
+  },
+  {
+    h: '五、知识产权',
+    body: '本应用的软件、界面与图标等知识产权归开发者所有；Hermes Agent 及相关名称归其权利人所有。你在本应用中输入的内容归你所有。'
+  },
+  {
+    h: '六、免责与责任限制',
+    body: '本应用按现状提供。因你所连接的网关、网络环境、上游模型服务或你自身操作造成的损失，本应用不承担责任；法律法规另有规定的除外。'
+  },
+  {
+    h: '七、协议变更与联系',
+    body: '本协议更新时我们会在应用内提示。更新日期：' + LEGAL_UPDATE + '。\n联系邮箱：' + LEGAL_EMAIL + '。'
+  }
+];
+
+@Entry
+@Component
+struct LegalPage {
+  @State doc: string = 'privacy';
+  @State dark: boolean = AppTheme.isDark();
+  @State fontScale: number = 1.0;
+  private ctx: common.Context | null = null;
+  @StorageProp('themeTick') @Watch('onThemeTick') themeTick: number = 0;
+
+  async onThemeTick(): Promise<void> {
+    if (this.ctx === null) {
+      return;
+    }
+    await AppTheme.load(this.ctx);
+    this.dark = AppTheme.isDark();
+    this.fontScale = AppTheme.fontScale();
+  }
+
+  async aboutToAppear(): Promise<void> {
+    this.ctx = getContext(this) as common.Context;
+    await AppTheme.load(this.ctx);
+    this.dark = AppTheme.isDark();
+    this.fontScale = AppTheme.fontScale();
+    try {
+      const p = router.getParams() as Record<string, Object>;
+      if (p !== undefined && p !== null) {
+        const d = p['doc'] as string;
+        if (d === 'agreement' || d === 'privacy') {
+          this.doc = d;
+        }
+      }
+    } catch (e) {
+      // 无参数默认隐私政策
+    }
+  }
+
+  private title(): string {
+    return this.doc === 'agreement' ? '用户协议' : '隐私政策';
+  }
+
+  private sections(): Array<Section> {
+    return this.doc === 'agreement' ? AGREEMENT : PRIVACY;
+  }
+
+  private sysTop(): number {
+    const h = AppStorage.get<number>('statusBarHeight');
+    return h !== undefined ? h : 0;
+  }
+
+  private sysBottom(): number {
+    const h = AppStorage.get<number>('navBarHeight');
+    return h !== undefined ? h : 0;
+  }
+
+  build() {
+    Column() {
+      Row() {
+        Row() {
+          SymbolGlyph($r('sys.symbol.chevron_left'))
+            .fontSize(22)
+            .fontColor([AppTheme.textMain()])
+        }
+        .width(44)
+        .height(44)
+        .justifyContent(FlexAlign.Center)
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+        .onClick(() => {
+          router.back();
+        })
+        Text(this.title())
+          .fontSize(22 * this.fontScale)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(AppTheme.textMain())
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .padding({ left: 10, right: 14, top: this.sysTop() + 6, bottom: 6 })
+      .alignItems(VerticalAlign.Center)
+
+      Scroll() {
+        Column() {
+          ForEach(this.sections(), (s: Section, idx: number) => {
+            Column() {
+              Text(s.h)
+                .fontSize(15 * this.fontScale)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(AppTheme.textMain())
+                .width('100%')
+              Text(s.body)
+                .fontSize(13 * this.fontScale)
+                .fontColor(AppTheme.textSub())
+                .lineHeight(21)
+                .margin({ top: 8 })
+                .width('100%')
+            }
+            .alignItems(HorizontalAlign.Start)
+            .padding(16)
+            .borderRadius(18)
+            .backgroundColor(AppTheme.cardBg())
+            .border({ width: 1, color: AppTheme.cardBorder() })
+            .width('100%')
+            .margin({ bottom: 12 })
+          }, (s: Section) => s.h)
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 10, bottom: this.sysBottom() + 28 })
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(AppTheme.pageBg())
+  }
+}

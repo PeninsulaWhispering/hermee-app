@@ -1,0 +1,6 @@
+{
+  "layered-image": {
+    "background": "$media:hermeshi_bg",
+    "foreground": "$media:hermeshi_fg"
+  }
+}

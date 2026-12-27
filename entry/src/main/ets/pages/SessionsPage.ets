@@ -1,0 +1,2360 @@
+import { VisualFx } from '../common/VisualFx';
+import { BottomTabs } from '../components/BottomTabs';
+import router from '@ohos.router';
+import common from '@ohos.app.ability.common';
+import promptAction from '@ohos.promptAction';
+import { getServer, getCookie, getUsername, clearSession, getSeenCounts, setSeenCount,
+  getArchivedList, setArchivedList, getSidebarView } from '../common/Prefs';
+import { ApiClient } from '../net/HttpClient';
+import { Gateway } from '../net/Gateway';
+import { ensureGateway, getGateway, getLastPick, resetGateway, getCachedSessions, setCachedSessions, clearCachedSessions } from '../store/AppSession';
+import { SessionInfo } from '../model/Types';
+import { AppTheme } from '../common/AppTheme';
+import { takePendingJump } from '../../entryability/EntryAbility';
+
+/** M7批C 第 7 项：超 N 天归入「更早的会话」折叠行（纯客户端分组，不改服务端数据） */
+const FOLDER_DAYS = 5;
+
+/** M98：内存缓存里是否有运行中会话（首帧决定呼吸点是否显示） */
+function cachedHasRunning(): boolean {
+  const c = getCachedSessions();
+  for (const s of c) {
+    if (s.running) {
+      return true;
+    }
+  }
+  return false;
+}
+
+@Entry
+@Component
+struct SessionsPage {
+  // M96：直接用内存缓存做首帧（切回来立即是上次的列表与运行中状态，不出现「加载会话…」转圈）
+  @State sessions: Array<SessionInfo> = getCachedSessions().slice();
+  @State loading: boolean = getCachedSessions().length === 0;
+  @State errorText: string = '';
+  @State serverLabel: string = '';
+  // M58：运行中圆点呼吸态；M59：显隐延迟（防抖）
+  @State runBreath: number = 1;
+  // M98：从缓存恢复运行中状态 → 首帧直接显示呼吸点，不再等 600ms 显示延迟（切页回来不再短暂消失）
+  @State showRunDot: boolean = cachedHasRunning();
+  // M161：未登录/已退出登录 → 清列表缓存、停呼吸灯、不出轮询，显示「登录已退出 + 去登录」
+  @State loggedOut: boolean = false;
+  // M43：连接状态灯（ok 绿 / warn 黄=正在连接或断断续续 / off 灰）
+  // M95：记住上次连接状态（AppStorage 全局，页面模块重建也不会丢），切页回来首帧直接沿用上次颜色
+  @State link: string = (AppStorage.Get<string>('hermes.linkState') ?? 'connecting');
+  @State account: string = '';
+  @State refreshing: boolean = false;
+  @State pendingDeleteId: string = '';   // 删除确认弹窗目标（''=未显示）
+  @State pendingDeleteTitle: string = '';
+  // M7批C 第 1 项：顶部搜索（覆盖文件夹内；有词时结果平铺）
+  @State searchText: string = '';
+  // M18：筛选（对齐 dsh-go：全部 / 运行中 / 未读）
+  @State filter: string = 'all';
+  // M7批C 第 3 项：未读 map（sessionId → +N）
+  @State unread: Record<string, number> = {} as Record<string, number>;
+  // M7批C 第 7 项：文件夹展开态（内存态）
+  @State folderOpen: boolean = false;
+  // 批D：深色/字号
+  // M94：首帧就用 AppTheme 已解析的深浅色（原来固定 false，深色模式下切页首帧是浅色 → 闪烁）
+  @State dark: boolean = AppTheme.isDark();
+  /** M190：输入法高度（>0 时隐藏底部悬浮三键，避免搜索/重命名弹键盘把三键顶到键盘上方，同 M175 连接页） */
+  @StorageProp('kbHeight') kbHeight: number = 0;
+  // M148：侧边栏视图（外观页选：cards 默认 / slim 紧凑 / rows 超紧凑）→ 列表行距密度
+  @State viewDensity: string = 'cards';
+  @State fontScale: number = 1.0;
+  // M19：长按菜单 / 重命名 / 归档 / 多选 / 足迹
+  @State menuSid: string = '';
+  @State menuTitle: string = '';
+  // M39：长按菜单光感交互（滑动跟随高亮 + 点击闪光）
+  @State menuHover: number = -1;
+  @State menuFlash: number = -1;
+  @State renameId: string = '';
+  @State renameText: string = '';
+  @State archived: Array<ArchItem> = [];
+  @State archivedOpen: boolean = false;
+  @State selectMode: boolean = false;
+  @State selectedIds: Array<string> = [];
+  @State heatOpen: boolean = false;
+  @State heatLoading: boolean = false;
+  @State heatCounts: Record<string, number> = {} as Record<string, number>;
+  @State heatDays: number = 0;
+  private client: ApiClient | null = null;
+  private ctx: common.Context | null = null;
+  // 系统深浅色切换（EntryAbility 配置更新）→ 跟随系统时即时重刷
+  @StorageProp('themeTick') @Watch('onThemeTick') themeTick: number = 0;
+
+  async onThemeTick(): Promise<void> {
+    if (this.ctx === null) {
+      return;
+    }
+    await AppTheme.load(this.ctx!);
+    this.dark = AppTheme.isDark();
+    this.fontScale = AppTheme.fontScale();
+  }
+
+  async aboutToAppear(): Promise<void> {
+    this.ctx = getContext(this) as common.Context;
+    const server = await getServer(this.ctx);
+    const cookie = await getCookie(this.ctx);
+    this.account = await getUsername(this.ctx);
+    this.serverLabel = server.replace('http://', '');
+    this.client = new ApiClient(server, cookie);
+    await AppTheme.load(this.ctx!);
+    this.viewDensity = await getSidebarView(this.ctx);
+    this.dark = AppTheme.isDark();
+    this.fontScale = AppTheme.fontScale();
+    if (cookie.length === 0) {
+      // M161：已退出登录（无 cookie）→ 不显示旧缓存列表、呼吸灯停掉、不轮询
+      this.loggedOut = true;
+      this.link = 'off';
+      AppStorage.SetOrCreate('hermes.linkState', 'off');
+      this.sessions = [];
+      clearCachedSessions();
+      this.showRunDot = false;
+      this.stopBreath();
+      this.loading = false;
+      this.errorText = '';
+      return;
+    }
+    await this.loadArchived();
+    this.failStreak = 0;
+    // M73：上电先用内存缓存渲染（切换底部页签回到对话时不再出现加载空白），随后静默刷新
+    if (this.sessions.length === 0) {
+      const cached = getCachedSessions();
+      if (cached.length > 0) {
+        this.sessions = cached.slice();
+      }
+    }
+    // M96：有缓存时进页不再立刻重抓（网关状态行与运行中呼吸点保持切出前画面），交给 5s 轮询慢慢刷新
+    if (this.sessions.length === 0) {
+      await this.load(true);
+      await this.refreshLive();
+    } else {
+      this.syncBreath();
+    }
+    this.startPolling();
+    // 批D：通知点击跳转（EntryAbility 从 want.parameters 取 session_id 存全局）
+    const jump = takePendingJump();
+    if (jump.length > 0) {
+      router.pushUrl({ url: 'pages/ChatPage', params: { sessionId: jump, title: '会话' } as ChatParams });
+    }
+  }
+
+  /** 批D：设置页改完外观/字号切回本页即时生效 */
+  async onPageShow(): Promise<void> {
+    if (this.ctx === null || this.loggedOut) {
+      return;
+    }
+    await AppTheme.load(this.ctx!);
+    this.viewDensity = await getSidebarView(this.ctx);
+    this.dark = AppTheme.isDark();
+    this.fontScale = AppTheme.fontScale();
+    // M96：从其他页面切回不立即刷新（不再重抓网关状态、不重置运行中呼吸灯），沿用切出前状态；
+    // M115：但列表本身静默重抓一次——否则在有会话运行中时（轮询只刷 running 不拉列表），
+    //       ChatPage 新建的会话 / 别的端新建的会话要等下拉刷新才出现
+    this.forceUnread = true;
+    if (this.sessions.length === 0) {
+      await this.load(true);
+      await this.refreshLive();
+    } else {
+      await this.load(true);
+      this.refreshLive();
+    }
+    this.startPolling();
+  }
+
+  onPageHide(): void {
+    this.stopPolling();
+  }
+
+  aboutToDisappear(): void {
+    this.stopPolling();
+  }
+
+  /**
+   * M24：REST /api/sessions 不返回 running 字段（恒 false），「运行中」筛选与计数永远为 0。
+   * 这里用网关 session.list(scope=live) 的 running 回填到列表会话上。
+   */
+  private async refreshLive(): Promise<void> {
+    try {
+      if (this.ctx === null || this.sessions.length === 0) {
+        return;
+      }
+      const server = await getServer(this.ctx);
+      const cookie = await getCookie(this.ctx);
+      const g = ensureGateway(server, cookie);
+      await g.ensureConnected();
+      const p: Record<string, Object> = {};
+      p['limit'] = 200;
+      p['scope'] = 'live';
+      p['include_hidden'] = false;
+      const res = await g.call('session.list', p, 8000);
+      const arr = res['sessions'] as Array<Object>;
+      const run: Record<string, boolean> = {} as Record<string, boolean>;
+      if (arr !== undefined && arr !== null) {
+        for (const it of arr) {
+          const o = it as Record<string, Object>;
+          if (o['running'] === true) {
+            const sidRaw = o['session_id'];
+            const sid = typeof sidRaw === 'string' ? sidRaw as string : (typeof o['id'] === 'string' ? o['id'] as string : '');
+            if (sid.length > 0) {
+              run[sid] = true;
+            }
+          }
+        }
+      }
+      let changed = false;
+      const next: Array<SessionInfo> = [];
+      for (const s of this.sessions) {
+        // M62：粘性运行态——网关在思考/工具轮次间会短暂报 running=false，
+        // 连续两次轮询（约 10s）都没看到 running 才退出运行中，避免列表/顶栏闪烁
+        const live = run[s.sessionId] === true;
+        let r = false;
+        if (live) {
+          this.runMiss[s.sessionId] = 0;
+          r = true;
+        } else if (s.running) {
+          const miss = (this.runMiss[s.sessionId] !== undefined ? this.runMiss[s.sessionId] : 0) + 1;
+          this.runMiss[s.sessionId] = miss;
+          r = miss < 2;
+        } else {
+          this.runMiss[s.sessionId] = 0;
+          r = false;
+        }
+        if (r !== s.running) {
+          changed = true;
+        }
+        next.push({
+          sessionId: s.sessionId, title: s.title, preview: s.preview, running: r,
+          lastActiveAt: s.lastActiveAt, messageCount: s.messageCount, pinned: s.pinned
+        } as SessionInfo);
+      }
+      if (changed) {
+        this.sessions = next;
+        setCachedSessions(this.sessions);
+      }
+      this.syncBreath();
+    } catch (e) {
+      // 网关不可达时保留原有 running 状态
+    }
+  }
+
+  /** M103：有会话运行中时 1.5s 快轮询 live（两次 miss 约 3s 即退出运行中，不再拖到 ~10s），空闲时 5s 全量静默刷新 */
+  private startPolling(): void {
+    this.stopPolling();
+    this.polling = true;
+    this.pollLoop();
+  }
+
+  private async pollLoop(): Promise<void> {
+    if (!this.polling) {
+      return;
+    }
+    if (!this.heatOpen && !this.selectMode && this.serverLabel.length > 0) {
+      if (this.anyRunning()) {
+        // M115：运行中 1.5s 快轮询只补 running；列表每 ~6s 也静默重抓一次，
+        // 否则有会话在跑时新会话（本机新建/其他端新建）一直不进列表
+        if (Date.now() - this.lastListAt >= 6000) {
+          this.lastListAt = Date.now();
+          await this.load(true);
+        }
+        await this.refreshLive();
+      } else {
+        this.lastListAt = Date.now();
+        await this.load(true);
+        await this.refreshLive();
+      }
+    }
+    if (!this.polling) {
+      return;
+    }
+    const delay = this.anyRunning() ? 1500 : 5000;
+    this.pollTimer = setTimeout(() => {
+      this.pollTimer = -1;
+      this.pollLoop();
+    }, delay);
+  }
+
+  private anyRunning(): boolean {
+    for (const s of this.sessions) {
+      if (s.running) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private stopPolling(): void {
+    this.polling = false;
+    if (this.pollTimer >= 0) {
+      clearTimeout(this.pollTimer);
+      this.pollTimer = -1;
+    }
+  }
+
+  // 批D 语义色快捷
+  /** M148：侧边栏视图密度——行上下留白 / 卡片间距 / 是否显示预览行 */
+  private rowPadV(): number {
+    if (this.viewDensity === 'rows') {
+      return 5;
+    }
+    return this.viewDensity === 'slim' ? 7 : 10;
+  }
+
+  private rowGapV(): number {
+    return this.viewDensity === 'cards' ? 3 : 2;
+  }
+
+  private showRowPreview(): boolean {
+    return this.viewDensity !== 'rows';
+  }
+
+  private cMain(): string {
+    return this.dark ? '#F3F4F6' : '#182431';
+  }
+
+  private cSub(): string {
+    return this.dark ? '#99EBEEF5' : '#99182431';
+  }
+
+  private cCard(): string {
+    return this.dark ? '#1A1C22' : '#FFFFFF';
+  }
+
+  private cBorder(): string {
+    return this.dark ? '#2E3340' : '#14182431';
+  }
+
+  private cAccent(): string {
+    return AppTheme.accent();
+  }
+
+  private cOnAccent(): string {
+    return AppTheme.onAccent();
+  }
+
+  private cChipBg(): string {
+    return this.dark ? '#232936' : '#ECEFF3';
+  }
+
+  private cChipText(): string {
+    return this.dark ? '#B8BEC9' : '#4B5563';
+  }
+
+  /** 筛选胶囊数据（含计数） */
+  private filterChips(): Array<FilterChip> {
+    let run = 0;
+    let unreadSum = 0;
+    let total = 0;
+    for (const s of this.sessions) {
+      if (this.isArchivedId(s.sessionId)) {
+        continue;
+      }
+      total++;
+      if (s.running) {
+        run++;
+      }
+      if (this.unreadOf(s) > 0) {
+        unreadSum++;
+      }
+    }
+    return [
+      { key: 'all', label: '全部 ' + total } as FilterChip,
+      { key: 'running', label: '运行中 ' + run } as FilterChip,
+      { key: 'unread', label: '未读 ' + unreadSum } as FilterChip
+    ];
+  }
+
+  /** M41：是否已归档（本地归档清单为准，列表实时过滤用） */
+  private isArchivedId(sid: string): boolean {
+    for (const a of this.archived) {
+      if (a.id === sid) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private passFilter(s: SessionInfo): boolean {
+    if (this.filter === 'running') {
+      return s.running;
+    }
+    if (this.filter === 'unread') {
+      return this.unreadOf(s) > 0;
+    }
+    return true;
+  }
+
+  build() {
+    Stack() {
+    Column() {
+      // 顶栏：标题 + 服务器小字（左）/ 新对话（右）——设置入口已收归底部三键导航
+      Row() {
+        Column({ space: 2 }) {
+          Text('对话')
+            .fontSize(24 * this.fontScale)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.cMain())
+          Row({ space: 6 }) {
+            Circle({ width: 7, height: 7 })
+              .fill(this.linkColor())
+              .shadow({ radius: 4, color: this.linkGlow(), offsetY: 0 })
+              .animation({ duration: 200, curve: Curve.EaseOut })
+            Text(this.serverLabel)
+              .fontSize(11 * this.fontScale)
+              .fontColor(this.cSub())
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            if (this.link === 'off') {
+              Text('已断开')
+                .fontSize(11 * this.fontScale)
+                .fontColor('#DC2626')
+            }
+            if (this.daysCount() > 0) {
+              Text('来过 ' + this.daysCount() + ' 天 · 足迹')
+                .fontSize(11 * this.fontScale)
+                .fontColor(this.cAccent())
+                .maxLines(1)
+                .onClick(() => {
+                  this.openHeatmap();
+                })
+            }
+          }
+          .alignItems(VerticalAlign.Center)
+          .width('100%')
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        .padding({ left: 4 })
+        Button() {
+          SymbolGlyph($r('sys.symbol.plus'))
+            .fontSize(20)
+            .fontColor([this.cOnAccent()])
+            .fontWeight(FontWeight.Medium)
+        }
+        .height(36)
+        .width(36)
+        .type(ButtonType.Circle)
+        .backgroundColor(this.cAccent())
+        .opacity(this.loggedOut ? 0.4 : 1)
+        .onClick(() => {
+          if (this.loggedOut) {
+            promptAction.showToast({ message: '需要登录后使用', duration: 1800 });
+            return;
+          }
+          this.newSession();
+        })
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: 640 })
+      .padding({ left: 14, right: 14, top: this.sysTop() + 8, bottom: 8 })
+      // M148：窗口透明——顶栏底色叠 alpha + 玻璃材质
+      .backgroundColor(VisualFx.barBg(this.cCard()))
+      .systemMaterial(VisualFx.barMaterial())
+        .backgroundBlurStyle(VisualFx.barBlur())
+
+      // 搜索框：与列表卡片同一容器宽度（14 vp 边距 / 宽屏 640 居中）
+      Row() {
+        TextInput({ text: this.searchText, placeholder: '搜索对话…' })
+          .width('100%')
+          .height(38)
+          .fontSize(14 * this.fontScale)
+          .backgroundColor(this.cCard())
+          .fontColor(this.cMain())
+          .placeholderColor(this.cSub())
+          .caretColor(this.cAccent())
+          .border({ width: 1, color: this.cBorder() })
+          .borderRadius(12)
+          .onChange((v: string) => {
+            this.searchText = v;
+          })
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: 640 })
+      .padding({ left: 14, right: 14, top: 8, bottom: 4 })
+
+      // 筛选胶囊：全部 / 运行中 / 未读
+      Row({ space: 8 }) {
+        ForEach(this.filterChips(), (f: FilterChip) => {
+          Text(f.label)
+            .fontSize(12.5 * this.fontScale)
+            .fontWeight(this.filter === f.key ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(this.filter === f.key ? this.cOnAccent() : this.cChipText())
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            .borderRadius(18)
+            .backgroundColor(this.filter === f.key ? this.cAccent() : this.cChipBg())
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+            .onClick(() => {
+              this.filter = f.key;
+            })
+        }, (f: FilterChip) => f.key + '-' + f.label)
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: 640 })
+      .padding({ left: 14, right: 14, top: 4, bottom: 4 })
+
+      if (this.loggedOut) {
+        Column() {
+          SymbolGlyph($r('sys.symbol.ellipsis_bubble'))
+            .fontSize(40)
+            .fontColor([this.dark ? '#4B5563' : '#C4C9D2'])
+          Text('登录已退出').fontSize(16 * this.fontScale).fontColor(this.cMain()).margin({ top: 12 })
+          Text('连接已断开，重新登录后继续对话').fontSize(13 * this.fontScale).fontColor(this.cSub()).margin({ top: 6 })
+          Button('去登录')
+            .fontSize(14.5 * this.fontScale)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.cAccent())
+            .height(42)
+            .borderRadius(21)
+            .padding({ left: 26, right: 26 })
+            .margin({ top: 16 })
+            .onClick(() => {
+              router.replaceUrl({ url: 'pages/ConnectPage', params: { manual: true } });
+            })
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else if (this.loading) {
+        Column() {
+          LoadingProgress().width(44).height(44)
+          Text('加载会话…').fontSize(14 * this.fontScale).fontColor(this.cSub()).margin({ top: 10 })
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else if (this.errorText.length > 0) {
+        Column() {
+          Text(this.errorText)
+            .fontSize(14 * this.fontScale)
+            .fontColor(this.dark ? '#F87171' : '#DC2626')
+            .textAlign(TextAlign.Center)
+            .width('80%')
+          // C5：这里只会因 load() 失败进入错误视图（newSession 失败已改为 toast），
+          // 重试逻辑与错误源匹配
+          Button('重试')
+            .margin({ top: 16 })
+            .backgroundColor(this.cAccent())
+            .onClick(() => {
+              this.load();
+            })
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else if (this.sessions.length === 0) {
+        Column() {
+          SymbolGlyph($r('sys.symbol.ellipsis_bubble'))
+            .fontSize(40)
+            .fontColor([this.dark ? '#4B5563' : '#C4C9D2'])
+          Text('还没有对话').fontSize(16 * this.fontScale).fontColor(this.cMain()).margin({ top: 12 })
+          Text('点右上角 ＋ 开始第一段对话').fontSize(13 * this.fontScale).fontColor(this.cSub()).margin({ top: 6 })
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else if (this.searchText.trim().length > 0 && this.displayRows().length === 0) {
+        // C6：搜索无命中的空态（保留列表上下文，提示 + 清除搜索）
+        Column() {
+          SymbolGlyph($r('sys.symbol.magnifyingglass'))
+            .fontSize(40)
+            .fontColor([this.cSub()])
+          Text('无匹配会话')
+            .fontSize(16 * this.fontScale)
+            .fontColor(this.cMain())
+            .margin({ top: 12 })
+          Text('试试其他关键词，或清除搜索查看全部')
+            .fontSize(13 * this.fontScale)
+            .fontColor(this.cSub())
+            .margin({ top: 6 })
+          Text('清除搜索')
+            .fontSize(14 * this.fontScale)
+            .fontColor(this.cAccent())
+            .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+            .margin({ top: 8 })
+            .onClick(() => {
+              this.searchText = '';
+            })
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else if (this.displayRows().length === 0) {
+        // 筛选后无结果（搜索已清空或仅按胶囊筛）
+        Column() {
+          SymbolGlyph($r('sys.symbol.magnifyingglass'))
+            .fontSize(36)
+            .fontColor([this.cSub()])
+          Text('没有符合条件的对话')
+            .fontSize(15 * this.fontScale)
+            .fontColor(this.cMain())
+            .margin({ top: 12 })
+          Text('清除筛选')
+            .fontSize(14 * this.fontScale)
+            .fontColor(this.cAccent())
+            .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+            .margin({ top: 8 })
+            .onClick(() => {
+              this.filter = 'all';
+              this.searchText = '';
+            })
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else {
+        Refresh({ refreshing: this.refreshing }) {
+          List() {
+            // 搜索词非空 → 平铺全部命中（覆盖文件夹内）；否则 近期行 + 底部折叠文件夹
+            ForEach(this.displayRows(), (item: DisplayItem) => {
+              ListItem() {
+                Row() {
+                  if (item.archivedItem !== undefined) {
+                    this.archivedItemRow(item.archivedItem)
+                  } else if (item.isArchiveRow) {
+                    this.archivedRow()
+                  } else if (item.isFolder) {
+                    this.folderRow(item.folderCount, item.folderUnread)
+                  } else if (item.isChild) {
+                    this.folderChildRow(item.session!, item.childLast === true)
+                  } else {
+                    this.sessionRow(item.session!)
+                  }
+                }
+                .width('100%')
+              }
+              // M7批C 第 2 项：左滑删除（文件夹行不给滑动）；M40：归档子行左滑给「恢复」
+              // 真机修复：end 必须传 builder 引用（SwipeActionItem.builder），
+              // 之前 `end: this.deleteButton(...)` 是立即调用 @Builder → 每行无条件内联渲染红色删除钮
+              // M40：文件夹容器子行（含归档子行）= isChild
+              .swipeAction(item.isFolder || item.isArchiveRow || this.selectMode
+                || (item.session === null && item.archivedItem === undefined)
+                ? { } as SwipeActionOptions
+                : {
+                  end: {
+                    builder: (): void => {
+                      if (item.archivedItem !== undefined) {
+                        this.swipeRestore(item.archivedItem);
+                      } else {
+                        this.swipeActions(item.session!);
+                      }
+                    }
+                  } as SwipeActionItem
+                } as SwipeActionOptions)
+              // 文件夹子行：ListItem 铺芯片底色保持文件夹容器连续（内层白色圆角卡片留出间隙）
+              .backgroundColor(item.isChild === true ? this.cChipBg() : Color.Transparent)
+              .borderRadius(item.isChild === true && item.childLast === true
+                ? { bottomLeft: 14, bottomRight: 14 } : 0)
+              // 子行容器内边距做留白（width('100%') 配 margin 会向右溢出压到文件夹边框）
+              .padding(item.isChild === true ? { left: 4, right: 4, top: 4, bottom: 4 } : 0)
+            }, (item: DisplayItem) => item.key + '-' + (this.dark ? 'D' : 'L') + this.fontScale)
+          }
+          // A3：列表容器与搜索框同一容器（左右 14、宽屏 640 居中），底部署名手势条避让
+          .width('100%')
+          .constraintSize({ maxWidth: 640 })
+          .padding({ left: 14, right: 14, top: 2 })
+          .layoutWeight(1)
+          .contentEndOffset(this.sysBottom() + 86)
+          .edgeEffect(EdgeEffect.Spring)
+          .scrollBar(BarState.Off)
+        }
+        .onRefreshing(async () => {
+          this.refreshing = true;
+          await this.load();
+          this.refreshing = false;
+        })
+        .layoutWeight(1)
+      }
+      // M19：多选操作栏
+      if (this.selectMode) {
+        Row({ space: 10 }) {
+          Text('已选 ' + this.selectedIds.length + ' 项')
+            .fontSize(13.5 * this.fontScale)
+            .fontColor(this.cSub())
+            .layoutWeight(1)
+          Button('取消')
+            .fontSize(14)
+            .height(38)
+            .fontColor(this.dark ? '#D1D5DB' : '#374151')
+            .backgroundColor(this.cChipBg())
+            .borderRadius(12)
+            .onClick(() => {
+              this.selectMode = false;
+              this.selectedIds = [];
+            })
+          Button('删除')
+            .fontSize(14)
+            .height(38)
+            .fontColor('#FFFFFF')
+            .backgroundColor('#DC2626')
+            .borderRadius(12)
+            .enabled(this.selectedIds.length > 0)
+            .opacity(this.selectedIds.length > 0 ? 1 : 0.5)
+            .onClick(() => {
+              this.deleteSelected();
+            })
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: 640 })
+        .padding({ left: 16, right: 16, top: 8, bottom: 8 + this.sysBottom() })
+        .backgroundColor(this.cCard())
+        .border({ width: { top: 1 }, color: this.cBorder() })
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.dark ? '#0B0C0F' : '#F1F3F5')
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+
+    // M19：重命名弹窗
+    if (this.renameId.length > 0) {
+      Column() {
+        Column({ space: 10 }) {
+          Text('重命名对话')
+            .fontSize(17)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.cMain())
+          TextInput({ text: this.renameText, placeholder: '输入新标题' })
+            .fontSize(15 * this.fontScale)
+            .fontColor(this.cMain())
+            .placeholderColor(this.cSub())
+            .caretColor(this.cAccent())
+            .backgroundColor(this.cChipBg())
+            .borderRadius(12)
+            .height(42)
+            .onChange((v: string) => {
+              this.renameText = v;
+            })
+          Row({ space: 10 }) {
+            Button('取消')
+              .fontSize(15)
+              .fontColor(this.dark ? '#D1D5DB' : '#374151')
+              .backgroundColor(this.dark ? '#2A3142' : '#EEF0F3')
+              .layoutWeight(1)
+              .height(42)
+              .borderRadius(21)
+              .onClick(() => {
+                this.renameId = '';
+              })
+            Button('保存')
+              .fontSize(15)
+              .fontColor(this.cOnAccent())
+              .backgroundColor(this.cAccent())
+              .layoutWeight(1)
+              .height(42)
+              .borderRadius(21)
+              .enabled(this.renameText.trim().length > 0)
+              .opacity(this.renameText.trim().length > 0 ? 1 : 0.5)
+              .onClick(() => {
+                this.doRename();
+              })
+          }
+          .width('100%')
+          .margin({ top: 4 })
+        }
+        .padding(20)
+        .width('84%')
+        .constraintSize({ maxWidth: 420 })
+        .borderRadius(18)
+        .backgroundColor(this.cCard())
+        .border({ width: 1, color: this.cBorder() })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+        .onClick(() => {
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(this.dark ? '#88000000' : '#66000000')
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .onClick(() => {
+        this.renameId = '';
+      })
+    }
+
+    // M19：来过 N 天 · 足迹
+    if (this.heatOpen) {
+      Column() {
+        Column({ space: 10 }) {
+          Row({ space: 8 }) {
+            Text('足迹').fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.cMain())
+            Text('来过 ' + (this.heatDays > 0 ? this.heatDays : this.daysCount()) + ' 天')
+              .fontSize(13 * this.fontScale)
+              .fontColor(this.cSub())
+              .layoutWeight(1)
+            SymbolGlyph($r('sys.symbol.xmark')).fontSize(18).fontColor([this.cSub()])
+              .width(36).height(36)
+              .onClick(() => {
+                this.heatOpen = false;
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          if (this.heatLoading) {
+            LoadingProgress().width(30).height(30).margin({ top: 8, bottom: 8 })
+          } else {
+            Scroll() {
+              // M23：格子 9 + 间距 2 → 26 列共 284vp，卡片内宽放得下，最近有颜色的列不再被裁掉
+              Row({ space: 2 }) {
+                ForEach(this.weeks(), (wk: number) => {
+                  Column({ space: 2 }) {
+                    ForEach([0, 1, 2, 3, 4, 5, 6], (row: number) => {
+                      Column()
+                        .width(9)
+                        .height(9)
+                        .borderRadius(2)
+                        .backgroundColor(this.heatColor(wk, row))
+                    }, (row: number) => wk + '-' + row)
+                  }
+                }, (wk: number) => 'w' + wk)
+              }
+              .padding({ top: 2, bottom: 2 })
+            }
+            .scrollable(ScrollDirection.Horizontal)
+            .scrollBar(BarState.Off)
+            .width('100%')
+            Text('每一格是一天，颜色越深对话越多（最近 26 周）')
+              .fontSize(11.5 * this.fontScale)
+              .fontColor(this.cSub())
+              .width('100%')
+          }
+        }
+        .padding(18)
+        .width('90%')
+        .constraintSize({ maxWidth: 460 })
+        .borderRadius(18)
+        .backgroundColor(this.cCard())
+        .border({ width: 1, color: this.cBorder() })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+        .onClick(() => {
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(this.dark ? '#88000000' : '#66000000')
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .onClick(() => {
+        this.heatOpen = false;
+      })
+    }
+
+    // 删除确认弹窗（自绘，跟随 App 外观设置，不再用系统 AlertDialog 以免跟随系统深浅变味）
+    if (this.pendingDeleteId.length > 0) {
+      Column() {
+        Column({ space: 8 }) {
+          Text('删除会话')
+            .fontSize(17)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.cMain())
+          Text('确定删除「' + this.pendingDeleteTitle + '」吗？删除后不可恢复。')
+            .fontSize(14 * this.fontScale)
+            .fontColor(this.cSub())
+            .lineHeight(20)
+          Row({ space: 10 }) {
+            Button('取消')
+              .fontSize(15)
+              .fontColor(this.dark ? '#D1D5DB' : '#374151')
+              .backgroundColor(this.dark ? '#2A3142' : '#EEF0F3')
+              .layoutWeight(1)
+              .height(42)
+              .borderRadius(21)
+              .onClick(() => {
+                this.pendingDeleteId = '';
+              })
+            Button('删除')
+              .fontSize(15)
+              .fontColor('#FFFFFF')
+              .backgroundColor('#DC2626')
+              .layoutWeight(1)
+              .height(42)
+              .borderRadius(21)
+              .onClick(() => {
+                this.confirmDeleteYes();
+              })
+          }
+          .width('100%')
+          .margin({ top: 8 })
+        }
+        .padding(20)
+        .width('84%')
+        .constraintSize({ maxWidth: 420 })
+        .borderRadius(18)
+        .backgroundColor(this.cCard())
+        .border({ width: 1, color: this.cBorder() })
+        .shadow({ radius: 16, color: this.dark ? '#00000066' : '#00000026', offsetY: 4 })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+        .onClick(() => {
+          // 拦截冒泡：点卡片内部不关闭
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(this.dark ? '#88000000' : '#66000000')
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .onClick(() => {
+        this.pendingDeleteId = '';
+      })
+    }
+
+    // M35：底部悬浮三键（覆盖在内容之上，玻璃透出列表）；M39：多选模式下让位给底部批量操作栏
+    // M190：键盘弹出（搜索/重命名）时隐藏三键，避免被顶到输入法上方（同 M175 连接页）
+    if (!this.selectMode && this.kbHeight <= 0) {
+      Column() {
+        BottomTabs({ active: 'chat', dark: this.dark })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.End)
+      .alignItems(HorizontalAlign.Center)
+      .hitTestBehavior(HitTestMode.Transparent)
+    }
+
+    // M38：长按菜单底部抽屉——放在最上层（BottomTabs 之后），避免被悬浮导航遮挡；
+    //      置顶/删除已由左滑承担，此处只保留重命名/归档/多选
+    // M39：上边界明确（顶部把手条+顶部描边+上向投影）；手指滑过选项跟随光感高亮，松手瞬间闪光后执行
+    if (this.menuSid.length > 0) {
+      Column() {
+        Column({ space: 2 }) {
+          Row()
+            .width(36)
+            .height(4)
+            .borderRadius(2)
+            .backgroundColor(this.dark ? '#3DFFFFFF' : '#26000000')
+            .margin({ top: 8, bottom: 4 })
+          Text(this.menuTitle)
+            .fontSize(12.5 * this.fontScale)
+            .fontColor(this.cSub())
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .padding({ left: 14, top: 6, bottom: 8 })
+          this.menuItem(0, '重命名')
+          this.menuItem(1, '归档')
+          this.menuItem(2, '多选')
+          Text('取消')
+            .fontSize(15 * this.fontScale)
+            .fontColor(this.cSub())
+            .width('100%')
+            .textAlign(TextAlign.Center)
+            .padding({ top: 12, bottom: 12 })
+            .margin({ top: 4 })
+            .onClick(() => {
+              this.menuSid = '';
+            })
+        }
+        .padding({ left: 10, right: 10, bottom: this.sysBottom() + 10 })
+        .borderRadius({ topLeft: 22, topRight: 22 })
+        .backgroundColor(this.cCard())
+        .border({ width: { top: 1, left: 1, right: 1 }, color: this.cBorder() })
+        .shadow({ radius: 24, color: this.dark ? '#B3000000' : '#33000000', offsetY: -4 })
+        .width('100%')
+        .constraintSize({ maxWidth: 640 })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+        .onClick(() => {
+        })
+        .onTouch((ev: TouchEvent) => {
+          this.onMenuTouch(ev);
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.End)
+      .backgroundColor('#00000080')
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .onClick(() => {
+        this.menuSid = '';
+      })
+    }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  /** 全屏沉浸：状态栏避让（vp） */
+  private sysTop(): number {
+    const h = AppStorage.get<number>('statusBarHeight');
+    return h !== undefined ? h : 0;
+  }
+
+  /** 全屏沉浸：手势条避让（vp） */
+  private sysBottom(): number {
+    const h = AppStorage.get<number>('navBarHeight');
+    return h !== undefined ? h : 0;
+  }
+
+  /** M19：足迹热力格（26 周 × 7 天，今天在最后一格） */
+  private weeks(): Array<number> {
+    const arr: Array<number> = [];
+    for (let i = 0; i < 26; i++) {
+      arr.push(i);
+    }
+    return arr;
+  }
+
+  private heatColor(wk: number, row: number): string {
+    const idx = wk * 7 + row;
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const d = new Date(today - (181 - idx) * 86400000);
+    const k = this.dayKey(d);
+    const cnt = this.heatCounts[k] !== undefined ? this.heatCounts[k] : 0;
+    if (cnt <= 0) {
+      return this.cChipBg();
+    }
+    const acc = this.cAccent();
+    if (cnt === 1) {
+      return '#99' + acc.substring(1);
+    }
+    if (cnt === 2) {
+      return '#CC' + acc.substring(1);
+    }
+    return acc;
+  }
+
+  /** M19：长按菜单项；M39：滑过/按下时主题柔光跟随，松手闪光（光感） */
+  @Builder
+  menuItem(idx: number, label: string) {
+    Text(label)
+      .fontSize(16 * this.fontScale)
+      .fontWeight((this.menuHover === idx || this.menuFlash === idx) ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor(this.menuFlash === idx ? this.cOnAccent()
+        : (this.menuHover === idx ? this.cAccent() : this.cMain()))
+      .width('100%')
+      .textAlign(TextAlign.Center)
+      .padding({ top: 13, bottom: 13 })
+      .borderRadius(18)
+      .backgroundColor(this.menuFlash === idx ? this.cAccent()
+        : (this.menuHover === idx ? '#1F' + this.cAccent().substring(1) : Color.Transparent))
+      .shadow(this.menuFlash === idx
+        ? { radius: 26, color: '#99' + this.cAccent().substring(1), offsetY: 0 }
+        : (this.menuHover === idx
+          ? { radius: 16, color: '#66' + this.cAccent().substring(1), offsetY: 0 }
+          : { radius: 0, color: Color.Transparent, offsetY: 0 }))
+      .animation({ duration: 150, curve: Curve.EaseOut })
+      .onAreaChange((_o: Area, n: Area) => {
+        this.menuRowRect[idx] = [Number(n.globalPosition.x), Number(n.globalPosition.y),
+          Number(n.width), Number(n.height)];
+      })
+  }
+
+  /** M39：长按菜单触摸——跟随手指高亮；松手在某一项上则闪光后执行 */
+  private onMenuTouch(ev: TouchEvent): void {
+    if (ev.touches.length === 0) {
+      return;
+    }
+    const x = ev.touches[0].windowX;
+    const y = ev.touches[0].windowY;
+    const hit = this.menuHit(x, y);
+    if (ev.type === TouchType.Down) {
+      if (this.menuFlashTimer > 0) {
+        clearTimeout(this.menuFlashTimer);
+        this.menuFlashTimer = -1;
+        this.menuFlash = -1;
+      }
+      if (this.menuHover !== hit) {
+        this.menuHover = hit;
+      }
+    } else if (ev.type === TouchType.Move) {
+      if (this.menuHover !== hit) {
+        this.menuHover = hit;
+      }
+    } else if (ev.type === TouchType.Up) {
+      this.menuHover = -1;
+      if (hit >= 0) {
+        this.flashAndRunMenu(hit);
+      }
+    } else {
+      this.menuHover = -1;
+    }
+  }
+
+  /** M39：触点命中的菜单项（-1=不在任何项上） */
+  private menuHit(x: number, y: number): number {
+    for (let i = 0; i < 3; i++) {
+      const r = this.menuRowRect[i];
+      if (r !== undefined && r.length === 4 && x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /** M39：点击光感——先闪 170ms 主题光，再执行动作 */
+  private flashAndRunMenu(idx: number): void {
+    if (this.menuFlashTimer > 0) {
+      clearTimeout(this.menuFlashTimer);
+    }
+    this.menuFlash = idx;
+    this.menuFlashTimer = setTimeout(() => {
+      this.menuFlashTimer = -1;
+      this.menuFlash = -1;
+      this.runMenuItem(idx);
+    }, 170);
+  }
+
+  /** M39：执行长按菜单动作（0 重命名 / 1 归档 / 2 多选） */
+  private runMenuItem(idx: number): void {
+    if (idx === 0) {
+      this.renameId = this.menuSid;
+      this.renameText = this.menuTitle === '(未命名对话)' ? '' : this.menuTitle;
+      this.menuSid = '';
+    } else if (idx === 1) {
+      const sid = this.menuSid;
+      const t = this.menuTitle;
+      const s = this.findSession(sid);
+      this.menuSid = '';
+      this.archiveSession(sid, t === '(未命名对话)' ? '' : t, s !== null ? s.preview : '',
+        s !== null ? s.lastActiveAt : '');
+    } else if (idx === 2) {
+      this.menuSid = '';
+      this.selectMode = true;
+      this.selectedIds = [];
+    }
+  }
+
+  /** M19：已归档折叠行；M40：外观/几何与「更早的对话」文件夹头完全对齐（同圆角/同间距/同内距） */
+  @Builder
+  archivedRow() {
+    Row() {
+      SymbolGlyph($r('sys.symbol.archivebox'))
+        .fontSize(15).fontColor([this.cSub()])
+      Text('已归档（' + this.archived.length + '）')
+        .fontSize(14 * this.fontScale)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.cSub())
+        .layoutWeight(1)
+        .margin({ left: 8 })
+      SymbolGlyph(this.archivedOpen ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
+        .fontSize(14).fontColor([this.cSub()])
+    }
+    .alignItems(VerticalAlign.Center)
+    .width('100%')
+    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+    .backgroundColor(this.cChipBg())
+    .borderRadius(this.archivedOpen ? { topLeft: 14, topRight: 14 } : 14)
+    .margin(this.archivedOpen ? { top: 4 } : { top: 4, bottom: 4 })
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+    .onClick(() => {
+      this.archivedOpen = !this.archivedOpen;
+    })
+  }
+
+  /** M19：已归档条目（可恢复）；M40：卡片外观对齐文件夹子会话；M42：补回摘要行与右侧时间 */
+  @Builder
+  archivedItemRow(a: ArchItem) {
+    Row({ space: 10 }) {
+      Row() {
+        Text(a.title.length > 0 ? a.title.substring(0, 1) : '#')
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#FFFFFF')
+      }
+      .width(36)
+      .height(36)
+      .justifyContent(FlexAlign.Center)
+      .borderRadius(18)
+      .backgroundColor(this.avatarColorById(a.id))
+      Column({ space: 2 }) {
+        Text(a.title.length > 0 ? a.title : '(未命名对话)')
+          .fontSize(15.5 * this.fontScale)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.cMain())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+        if (this.archPreview(a).length > 0) {
+          Text(this.archPreview(a))
+            .fontSize(13 * this.fontScale)
+            .fontColor(this.cSub())
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      if (this.archTime(a).length > 0) {
+        Text(this.archTime(a))
+          .fontSize(11 * this.fontScale)
+          .fontColor(this.cSub())
+          .maxLines(1)
+      }
+    }
+    .alignItems(VerticalAlign.Center)
+    .width('100%')
+    .padding({ left: 10, right: 12, top: 13, bottom: 13 })
+    .borderRadius(12)
+    .backgroundColor(this.cCard())
+  }
+
+  /** M42：归档记录摘要（新记录自带；旧记录回退到当前列表里的同 id 会话） */
+  private archPreview(a: ArchItem): string {
+    if (a.preview !== undefined && a.preview.length > 0) {
+      return a.preview;
+    }
+    const s = this.findSession(a.id);
+    return s !== null ? s.preview : '';
+  }
+
+  /** M42：归档记录最近时间（同上回退） */
+  private archTime(a: ArchItem): string {
+    if (a.lastActiveAt !== undefined && a.lastActiveAt.length > 0) {
+      return fmtTime(a.lastActiveAt);
+    }
+    const s = this.findSession(a.id);
+    return s !== null ? fmtTime(s.lastActiveAt) : '';
+  }
+
+  /** M40：归档子行左滑动作——「恢复」（与文件夹子会话左滑动作同尺寸同位置） */
+  @Builder
+  swipeRestore(a: ArchItem) {
+    Row({ space: 4 }) {
+      Column() {
+        SymbolGlyph($r('sys.symbol.arrow_counterclockwise'))
+          .fontSize(16)
+          .fontColor(['#FFFFFF'])
+        Text('恢复')
+          .fontSize(11)
+          .fontColor('#FFFFFF')
+          .margin({ top: 3 })
+      }
+      .justifyContent(FlexAlign.Center)
+      .width(60)
+      .height(60)
+      .borderRadius(18)
+      .backgroundColor(this.cAccent())
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .onClick(() => {
+        this.restoreArchived(a);
+      })
+    }
+    .height('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 4, right: 4 })
+  }
+
+  @Builder
+  folderRow(count: number, unreadSum: number) {
+    Row() {
+      SymbolGlyph($r('sys.symbol.folder'))
+        .fontSize(15).fontColor([this.cSub()])
+      Text('更早的对话（' + count + '）')
+        .fontSize(14 * this.fontScale)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.cSub())
+        .layoutWeight(1)
+        .margin({ left: 8 })
+      if (unreadSum > 0) {
+        Text(unreadSum > 99 ? '99+' : '+' + unreadSum)
+          .fontSize(11)
+          .fontColor('#FFFFFF')
+          .backgroundColor('#DC2626')
+          .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+          .borderRadius(999)
+          .margin({ right: 6 })
+      }
+      if (this.folderOpen) {
+        SymbolGlyph($r('sys.symbol.chevron_down'))
+          .fontSize(14).fontColor([this.cSub()])
+      } else {
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(14).fontColor([this.cSub()])
+      }
+    }
+    .alignItems(VerticalAlign.Center)
+    .width('100%')
+    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+    .onClick(() => {
+      this.folderOpen = !this.folderOpen;
+    })
+    .backgroundColor(this.cChipBg())
+    .borderRadius(this.folderOpen ? { topLeft: 14, topRight: 14 } : 14)
+    .margin(this.folderOpen ? { top: 4 } : { top: 4, bottom: 4 })
+  }
+
+  /** M32b：文件夹内嵌会话行——外观连成文件夹卡片内部，但为独立 ListItem，可左滑置顶/删除 */
+  @Builder
+  folderChildRow(s: SessionInfo, last: boolean) {
+    Row({ space: 10 }) {
+      Row() {
+        Text(s.title.length > 0 ? s.title.substring(0, 1) : '#')
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#FFFFFF')
+      }
+      .width(36)
+      .height(36)
+      .justifyContent(FlexAlign.Center)
+      .borderRadius(18)
+      .backgroundColor(this.avatarColor(s))
+      Column({ space: 2 }) {
+        Row({ space: 5 }) {
+          if (s.running && this.showRunDot) {
+            // M58：运行中小圆点呼吸态（与会话内「生成中」圆点同款动效）；M59 显隐延迟
+            Circle({ width: 7, height: 7 })
+              .fill(this.cAccent())
+              .opacity(this.runBreath)
+              .scale({ x: 0.8 + 0.3 * this.runBreath, y: 0.8 + 0.3 * this.runBreath })
+          }
+          if (s.pinned) {
+            SymbolGlyph($r('sys.symbol.pin_fill'))
+              .fontSize(12)
+              .fontColor([this.cAccent()])
+          }
+          Text(s.title.length > 0 ? s.title : '(未命名对话)')
+            .fontSize(15.5 * this.fontScale)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.cMain())
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+        }
+        .alignItems(VerticalAlign.Center)
+        .width('100%')
+        if (s.preview.length > 0 && this.showRowPreview()) {
+          Text(s.preview)
+            .fontSize(13 * this.fontScale)
+            .fontColor(this.cSub())
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      Column({ space: 5 }) {
+        Text(fmtTime(s.lastActiveAt))
+          .fontSize(11 * this.fontScale)
+          .fontColor(this.cSub())
+          .maxLines(1)
+        if (this.unreadOf(s) > 0) {
+          Text(this.unreadOf(s) > 99 ? '99+' : '+' + this.unreadOf(s))
+            .fontSize(11)
+            .fontColor('#FFFFFF')
+            .backgroundColor('#DC2626')
+            .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+            .borderRadius(999)
+        }
+      }
+      .alignItems(HorizontalAlign.End)
+    }
+    .alignItems(VerticalAlign.Center)
+    .width('100%')
+    .padding({ left: 10, right: 12, top: 13, bottom: 13 })
+    .backgroundColor(this.cCard())
+    .borderRadius(12)
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+    .onClick(() => {
+      if (this.selectMode) {
+        this.toggleSelect(s.sessionId);
+        return;
+      }
+      this.openSession(s);
+    })
+    .gesture(LongPressGesture({ repeat: false, duration: 420 })
+      .onAction(() => {
+        if (!this.selectMode) {
+          this.openRowMenu(s);
+        }
+      }))
+  }
+
+  /** 对话行：紧凑一行半（头像 36 + 标题/预览 + 右侧时间/未读），无阴影，靠留白分组 */
+  @Builder
+  sessionRow(s: SessionInfo) {
+    Row({ space: 10 }) {
+      if (this.selectMode) {
+        Checkbox({ name: s.sessionId })
+          .select(this.selectedIds.indexOf(s.sessionId) >= 0)
+          .selectedColor(this.cAccent())
+          .width(22)
+          .height(22)
+          .hitTestBehavior(HitTestMode.None)
+      }
+
+      Row() {
+        Text(s.title.length > 0 ? s.title.substring(0, 1) : '#')
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#FFFFFF')
+      }
+      .width(36)
+      .height(36)
+      .justifyContent(FlexAlign.Center)
+      .borderRadius(18)
+      .backgroundColor(this.avatarColor(s))
+      Column({ space: 2 }) {
+        Row({ space: 5 }) {
+          if (s.running && this.showRunDot) {
+            // M58：运行中小圆点呼吸态（与会话内「生成中」圆点同款动效）；M59 显隐延迟
+            Circle({ width: 7, height: 7 })
+              .fill(this.cAccent())
+              .opacity(this.runBreath)
+              .scale({ x: 0.8 + 0.3 * this.runBreath, y: 0.8 + 0.3 * this.runBreath })
+          }
+          if (s.pinned) {
+            SymbolGlyph($r('sys.symbol.pin_fill'))
+              .fontSize(12)
+              .fontColor([this.cAccent()])
+          }
+          Text(s.title.length > 0 ? s.title : '(未命名对话)')
+            .fontSize(15.5 * this.fontScale)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.cMain())
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+        }
+        .alignItems(VerticalAlign.Center)
+        .width('100%')
+        if (s.preview.length > 0 && this.showRowPreview()) {
+          Text(s.preview)
+            .fontSize(13 * this.fontScale)
+            .fontColor(this.cSub())
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      Column({ space: 5 }) {
+        Text(fmtTime(s.lastActiveAt))
+          .fontSize(11 * this.fontScale)
+          .fontColor(this.cSub())
+          .maxLines(1)
+        if (this.unreadOf(s) > 0) {
+          Text(this.unreadOf(s) > 99 ? '99+' : '+' + this.unreadOf(s))
+            .fontSize(11)
+            .fontColor('#FFFFFF')
+            .backgroundColor('#DC2626')
+            .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+            .borderRadius(999)
+        }
+      }
+      .alignItems(HorizontalAlign.End)
+    }
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 10, right: 12, top: this.rowPadV(), bottom: this.rowPadV() })
+    .borderRadius(18)
+    .backgroundColor(this.cCard())
+    .border({ width: 1, color: this.cBorder() })
+    .width('100%')
+    .margin({ top: this.rowGapV(), bottom: this.rowGapV() })
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+    .onClick(() => {
+      if (this.selectMode) {
+        this.toggleSelect(s.sessionId);
+        return;
+      }
+      this.openSession(s);
+    })
+    .gesture(LongPressGesture({ repeat: false, duration: 420 })
+      .onAction(() => {
+        if (!this.selectMode) {
+          this.openRowMenu(s);
+        }
+      }))
+  }
+
+  /** M14 §1.11-8：会话头像色（按 sessionId 哈希稳定取 5 色板） */
+  private avatarColor(s: SessionInfo): string {
+    return this.avatarColorById(s.sessionId);
+  }
+
+  /** M40：按 id 取头像色（归档子行无 SessionInfo，复用同一色板） */
+  private avatarColorById(id: string): string {
+    const palette: Array<string> = ['#5B8DEF', '#34C759', '#BF5AF2', '#FF9F0A', '#64D2FF'];
+    let h = 0;
+    for (let i = 0; i < id.length; i++) {
+      h = (h * 31 + id.charCodeAt(i)) % 997;
+    }
+    return palette[h % palette.length];
+  }
+
+  /** M11：左滑双动作（置顶蓝/灰 + 删除红）；容器 height('100%') 撑满 ListItem 行高，
+   *  动作钮垂直居中、等高，随卡片实际高度自适应（修复删除钮定高不对齐） */
+  @Builder
+  swipeActions(s: SessionInfo) {
+    // 间距统一为 4：置顶↔卡片、置顶↔删除、删除↔边距 三处等宽；按钮 60×60 正方形、垂直居中于卡片
+    Row({ space: 4 }) {
+      Column() {
+        if (s.pinned) {
+          SymbolGlyph($r('sys.symbol.pin_slash'))
+            .fontSize(16)
+            .fontColor(['#FFFFFF'])
+        } else {
+          SymbolGlyph($r('sys.symbol.pin_fill'))
+            .fontSize(16)
+            .fontColor(['#FFFFFF'])
+        }
+        Text(s.pinned ? '取消置顶' : '置顶')
+          .fontSize(11)
+          .fontColor('#FFFFFF')
+          .margin({ top: 3 })
+      }
+      .justifyContent(FlexAlign.Center)
+      .width(60)
+      .height(60)
+      .borderRadius(18)
+      .backgroundColor(s.pinned ? '#8E8E93' : '#2563EB')
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .onClick(() => {
+        this.togglePin(s);
+      })
+      Column() {
+        SymbolGlyph($r('sys.symbol.trash'))
+          .fontSize(16)
+          .fontColor(['#FFFFFF'])
+        Text('删除')
+          .fontSize(11)
+          .fontColor('#FFFFFF')
+          .margin({ top: 3 })
+      }
+      .justifyContent(FlexAlign.Center)
+      .width(60)
+      .height(60)
+      .borderRadius(18)
+      .backgroundColor('#DC2626')
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .onClick(() => {
+        this.confirmDelete(s);
+      })
+    }
+    .height('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 4, right: 4 })
+  }
+
+  /** M11：置顶切换——canonical session.mutate sidebar；乐观更新本地列表 */
+  private async togglePin(s: SessionInfo): Promise<void> {
+    const target = !s.pinned;
+    // 乐观更新（收据重放幂等，失败回滚）
+    const next: Array<SessionInfo> = [];
+    for (const it of this.sessions) {
+      if (it.sessionId === s.sessionId) {
+        next.push({ sessionId: it.sessionId, title: it.title, preview: it.preview,
+          running: it.running, lastActiveAt: it.lastActiveAt, messageCount: it.messageCount,
+          pinned: target } as SessionInfo);
+      } else {
+        next.push(it);
+      }
+    }
+    this.sessions = next;
+    try {
+      const server = await getServer(this.ctx!);
+      const cookie = await getCookie(this.ctx!);
+      const g = ensureGateway(server, cookie);
+      await g.ensureConnected();
+      await g.pinSession(s.sessionId, target);
+      promptAction.showToast({ message: target ? '已置顶' : '已取消置顶', duration: 2000 });
+    } catch (e) {
+      // 回滚
+      const back: Array<SessionInfo> = [];
+      for (const it of this.sessions) {
+        if (it.sessionId === s.sessionId) {
+          back.push({ sessionId: it.sessionId, title: it.title, preview: it.preview,
+            running: it.running, lastActiveAt: it.lastActiveAt, messageCount: it.messageCount,
+            pinned: s.pinned } as SessionInfo);
+        } else {
+          back.push(it);
+        }
+      }
+      this.sessions = back;
+      const err = e as Error;
+      promptAction.showToast({ message: '置顶失败: ' + err.message, duration: 3000 });
+    }
+  }
+
+
+  /** 二次确认弹窗（自绘，跟随 App 主题）→ canonical session.mutate delete */
+  private confirmDelete(s: SessionInfo): void {
+    this.pendingDeleteId = s.sessionId;
+    this.pendingDeleteTitle = s.title.length > 0 ? s.title : '未命名会话';
+  }
+
+  /** 弹窗点「删除」 */
+  private confirmDeleteYes(): void {
+    const sid = this.pendingDeleteId;
+    this.pendingDeleteId = '';
+    if (sid.length > 0) {
+      this.doDelete(sid);
+    }
+  }
+
+  private async doDelete(sessionId: string): Promise<void> {
+    const server = await getServer(this.ctx!);
+    const cookie = await getCookie(this.ctx!);
+    const g = ensureGateway(server, cookie);
+    try {
+      await g.ensureConnected();
+      await g.deleteSession(sessionId);
+      // 本地列表移除
+      const next: Array<SessionInfo> = [];
+      for (const it of this.sessions) {
+        if (it.sessionId !== sessionId) {
+          next.push(it);
+        }
+      }
+      this.sessions = next;
+      promptAction.showToast({ message: '已删除', duration: 2000 });
+    } catch (e) {
+      const err = e as Error;
+      promptAction.showToast({ message: '删除失败: ' + err.message, duration: 3000 });
+    }
+  }
+
+  private unreadOf(s: SessionInfo): number {
+    const v = this.unread[s.sessionId];
+    return v !== undefined && v > 0 ? v : 0;
+  }
+
+  /** 打开会话：未读清零落盘 → 进 ChatPage */
+  private async openSession(s: SessionInfo): Promise<void> {
+    if (this.ctx !== null) {
+      await setSeenCount(this.ctx, s.sessionId, s.messageCount);
+      const nextU: Record<string, number> = {} as Record<string, number>;
+      for (const k of Object.keys(this.unread)) {
+        nextU[k] = this.unread[k];
+      }
+      nextU[s.sessionId] = 0;
+      this.unread = nextU;
+    }
+    router.pushUrl({
+      url: 'pages/ChatPage',
+      params: { sessionId: s.sessionId, title: s.title } as ChatParams
+    });
+  }
+
+  // ── M7批C 第 7 项：展示行组装（搜索平铺 / 近期+文件夹） ──
+
+  private epochOf(s: SessionInfo): number {
+    if (/^[0-9]+(\.[0-9]+)?$/.test(s.lastActiveAt)) {
+      return parseFloat(s.lastActiveAt);
+    }
+    const d = new Date(s.lastActiveAt);
+    return isNaN(d.getTime()) ? 0 : d.getTime() / 1000;
+  }
+
+  /** M24：行键带上 running/未读，状态变化时 ForEach 才重建该行（否则绿点/未读角标不刷新） */
+  private rowKey(s: SessionInfo): string {
+    const u = this.unreadOf(s);
+    return s.sessionId + (s.pinned ? '-p1' : '-p0') + (s.running ? '-r1' : '-r0')
+      + '-u' + (u > 0 ? u : 0) + '-m' + s.messageCount;
+  }
+
+  private matchesSearch(s: SessionInfo, q: string): boolean {
+    return s.title.toLowerCase().indexOf(q) >= 0 || s.preview.toLowerCase().indexOf(q) >= 0;
+  }
+
+  private recentSessions(): Array<SessionInfo> {
+    const cutoff = Date.now() / 1000 - FOLDER_DAYS * 86400;
+    // M11：置顶会话不进 5 天收纳文件夹（始终平铺展示）
+    return this.sorted().filter((s: SessionInfo): boolean => s.pinned || this.epochOf(s) > cutoff);
+  }
+
+  private folderSessions(): Array<SessionInfo> {
+    const cutoff = Date.now() / 1000 - FOLDER_DAYS * 86400;
+    return this.sorted().filter((s: SessionInfo): boolean => !s.pinned && this.epochOf(s) <= cutoff);
+  }
+
+  private sorted(): Array<SessionInfo> {
+    // M11：置顶组在前（组内仍按 last_active 倒序）；M18：再按筛选胶囊过滤
+    // M41：按当前归档集合实时过滤（避免并发刷新把已归档会话又放回主列表）
+    return this.sessions.slice()
+      .filter((s: SessionInfo): boolean => !this.isArchivedId(s.sessionId))
+      .filter((s: SessionInfo): boolean => this.passFilter(s))
+      .sort((a: SessionInfo, b: SessionInfo): number => {
+        if (a.pinned !== b.pinned) {
+          return a.pinned ? -1 : 1;
+        }
+        return this.epochOf(b) - this.epochOf(a);
+      });
+  }
+
+  private displayRows(): Array<DisplayItem> {
+    const q = this.searchText.trim().toLowerCase();
+    const out: Array<DisplayItem> = [];
+    if (q.length > 0) {
+      // 有搜索词：结果平铺（覆盖文件夹内），不套文件夹
+      for (const s of this.sorted()) {
+        if (this.matchesSearch(s, q)) {
+          out.push({ isFolder: false, session: s, key: this.rowKey(s) } as DisplayItem);
+        }
+      }
+      return out;
+    }
+    for (const s of this.recentSessions()) {
+      out.push({ isFolder: false, session: s, key: this.rowKey(s) } as DisplayItem);
+    }
+    const old = this.folderSessions();
+    if (old.length > 0) {
+      let sum = 0;
+      for (const s of old) {
+        sum += this.unreadOf(s);
+      }
+      // M32b：文件夹展开后，子会话作为独立 ListItem 紧随其后（样式连成卡片内部，但可各自左滑置顶/删除）
+      out.push({
+        isFolder: true, session: null, key: 'folder-' + old.length + '-' + this.folderOpen,
+        folderCount: old.length, folderUnread: sum
+      } as DisplayItem);
+      if (this.folderOpen) {
+        for (let i = 0; i < old.length; i++) {
+          const s = old[i];
+          out.push({
+            isFolder: false, session: s,
+            key: 'fchild-' + this.rowKey(s) + (i === old.length - 1 ? '-last' : '') + '-'
+              + (this.dark ? 'D' : 'L') + this.fontScale + '-' + this.unreadOf(s)
+              + (s.pinned ? '-p' : '') + (s.running ? '-r' : ''),
+            isChild: true, childLast: i === old.length - 1
+          } as DisplayItem);
+        }
+      }
+    }
+    // M19：已归档（本地记录；不参与搜索/筛选）
+    if (this.filter === 'all' && this.archived.length > 0) {
+      out.push({
+        isFolder: false, session: null, key: 'archrow-' + this.archived.length + '-' + this.archivedOpen,
+        isArchiveRow: true
+      } as DisplayItem);
+      if (this.archivedOpen) {
+        // M40：与「更早的对话」文件夹同构——子行作为独立 ListItem 铺芯片底连成卡片容器，可左滑「恢复」
+        for (let i = 0; i < this.archived.length; i++) {
+          const a = this.archived[i];
+          out.push({
+            isFolder: false, session: null,
+            key: 'architem-' + a.id + '-' + a.title + (i === this.archived.length - 1 ? '-last' : ''),
+            archivedItem: a, isChild: true, childLast: i === this.archived.length - 1
+          } as DisplayItem);
+        }
+      }
+    }
+    return out;
+  }
+
+  // ── M19：长按菜单 / 重命名 / 归档 / 多选 / 足迹 ──
+
+  // M39：菜单光感状态（行命中区来自 onAreaChange 的全局坐标 [x, y, w, h]）
+  private menuFlashTimer: number = -1;
+  private menuRowRect: Array<Array<number>> = [];
+
+  private openRowMenu(s: SessionInfo): void {
+    this.menuHover = -1;
+    this.menuFlash = -1;
+    this.menuRowRect = [];
+    if (this.menuFlashTimer > 0) {
+      clearTimeout(this.menuFlashTimer);
+      this.menuFlashTimer = -1;
+    }
+    this.menuSid = s.sessionId;
+    this.menuTitle = s.title.length > 0 ? s.title : '(未命名对话)';
+  }
+
+  private findSession(sid: string): SessionInfo | null {
+    for (const s of this.sessions) {
+      if (s.sessionId === sid) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  private async gatewayReady(): Promise<Gateway | null> {
+    if (this.ctx === null) {
+      return null;
+    }
+    const server = await getServer(this.ctx);
+    const cookie = await getCookie(this.ctx);
+    const g = ensureGateway(server, cookie);
+    await g.ensureConnected();
+    return g;
+  }
+
+  private applyRename(sid: string, title: string): void {
+    const next: Array<SessionInfo> = [];
+    for (const s of this.sessions) {
+      if (s.sessionId === sid) {
+        next.push({ sessionId: s.sessionId, title: title, preview: s.preview,
+          running: s.running, lastActiveAt: s.lastActiveAt, messageCount: s.messageCount,
+          pinned: s.pinned } as SessionInfo);
+      } else {
+        next.push(s);
+      }
+    }
+    this.sessions = next;
+  }
+
+  private async doRename(): Promise<void> {
+    const sid = this.renameId;
+    const title = this.renameText.trim();
+    this.renameId = '';
+    if (sid.length === 0 || title.length === 0) {
+      return;
+    }
+    try {
+      const g = await this.gatewayReady();
+      if (g === null) {
+        return;
+      }
+      await g.renameSession(sid, title);
+      this.applyRename(sid, title);
+      promptAction.showToast({ message: '已重命名', duration: 1800 });
+    } catch (e) {
+      const err = e as Error;
+      promptAction.showToast({ message: '重命名失败: ' + err.message, duration: 2500 });
+    }
+  }
+
+  private async loadArchived(): Promise<void> {
+    if (this.ctx === null) {
+      return;
+    }
+    try {
+      const raw = await getArchivedList(this.ctx);
+      const parsed = JSON.parse(raw) as Array<ArchItem>;
+      if (parsed !== null && parsed !== undefined) {
+        this.archived = parsed;
+      }
+    } catch (e) {
+      this.archived = [];
+    }
+  }
+
+  private async saveArchived(): Promise<void> {
+    if (this.ctx === null) {
+      return;
+    }
+    try {
+      await setArchivedList(this.ctx, JSON.stringify(this.archived));
+    } catch (e) {
+      // 忽略
+    }
+  }
+
+  private async archiveSession(sid: string, title: string, preview: string = '',
+    lastActiveAt: string = ''): Promise<void> {
+    try {
+      const g = await this.gatewayReady();
+      if (g === null) {
+        return;
+      }
+      await g.archiveSession(sid, true);
+      this.archived = this.archived.filter((a: ArchItem): boolean => a.id !== sid);
+      this.archived.push({ id: sid, title: title, preview: preview, lastActiveAt: lastActiveAt } as ArchItem);
+      await this.saveArchived();
+      this.sessions = this.sessions.filter((s: SessionInfo): boolean => s.sessionId !== sid);
+      promptAction.showToast({ message: '已归档', duration: 1500 });
+    } catch (e) {
+      const err = e as Error;
+      promptAction.showToast({ message: '归档失败: ' + err.message, duration: 2500 });
+    }
+  }
+
+  private async restoreArchived(a: ArchItem): Promise<void> {
+    try {
+      const g = await this.gatewayReady();
+      if (g === null) {
+        return;
+      }
+      await g.archiveSession(a.id, false);
+      this.archived = this.archived.filter((x: ArchItem): boolean => x.id !== a.id);
+      await this.saveArchived();
+      await this.load();
+      promptAction.showToast({ message: '已恢复', duration: 1500 });
+    } catch (e) {
+      const err = e as Error;
+      promptAction.showToast({ message: '恢复失败: ' + err.message, duration: 2500 });
+    }
+  }
+
+  private toggleSelect(sid: string): void {
+    if (this.selectedIds.indexOf(sid) >= 0) {
+      this.selectedIds = this.selectedIds.filter((x: string): boolean => x !== sid);
+    } else {
+      const next = this.selectedIds.slice();
+      next.push(sid);
+      this.selectedIds = next;
+    }
+  }
+
+  private async deleteSelected(): Promise<void> {
+    const ids = this.selectedIds.slice();
+    if (ids.length === 0) {
+      return;
+    }
+    try {
+      const g = await this.gatewayReady();
+      if (g === null) {
+        return;
+      }
+      let ok = 0;
+      for (const sid of ids) {
+        try {
+          await g.deleteSession(sid);
+          ok++;
+        } catch (e) {
+          // 单条失败继续
+        }
+      }
+      const del: Record<string, boolean> = {} as Record<string, boolean>;
+      for (const sid of ids) {
+        del[sid] = true;
+      }
+      this.sessions = this.sessions.filter((s: SessionInfo): boolean => del[s.sessionId] !== true);
+      promptAction.showToast({ message: '已删除 ' + ok + ' 个对话', duration: 2000 });
+    } catch (e) {
+      const err = e as Error;
+      promptAction.showToast({ message: '删除失败: ' + err.message, duration: 2500 });
+    }
+    this.selectMode = false;
+    this.selectedIds = [];
+  }
+
+  /** 去过多少天（按本地时区日号去重） */
+  private daysCount(): number {
+    const days: Record<string, boolean> = {} as Record<string, boolean>;
+    for (const s of this.sessions) {
+      const ep = this.epochOf(s);
+      if (ep <= 0) {
+        continue;
+      }
+      days[this.dayKey(new Date(ep * 1000))] = true;
+    }
+    return Object.keys(days).length;
+  }
+
+  private dayKey(d: Date): string {
+    const m = d.getMonth() + 1;
+    const day = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' + m : '' + m) + '-' + (day < 10 ? '0' + day : '' + day);
+  }
+
+  private openHeatmap(): void {
+    this.heatOpen = true;
+    this.heatLoading = true;
+    // M66：足迹热力与主页「来过 N 天」同源同口径——直接用当前可见会话（this.sessions，已排除归档），
+    // 与 daysCount() 完全一致，不再另拉一份 100 条（其中含归档）导致两边天数对不上
+    const counts: Record<string, number> = {} as Record<string, number>;
+    let days = 0;
+    for (const s of this.sessions) {
+      if (this.isArchivedId(s.sessionId)) {
+        continue;
+      }
+      const ep = this.epochOf(s);
+      if (ep <= 0) {
+        continue;
+      }
+      const k = this.dayKey(new Date(ep * 1000));
+      const cur = counts[k] !== undefined ? counts[k] : 0;
+      if (cur === 0) {
+        days++;
+      }
+      counts[k] = cur + 1;
+    }
+    this.heatCounts = counts;
+    this.heatDays = days;
+    this.heatLoading = false;
+  }
+
+  private pollTimer: number = -1;
+  // M115：上次列表全量静默重抓时间（运行中快轮询时限速，避免 1.5s 一拉）
+  private lastListAt: number = 0;
+  // M43：连接灯连续失败计数
+  private failStreak: number = 0;
+  // M62：running 粘性缺报计数（连续 miss>=2 才退出运行中）
+  private runMiss: Record<string, number> = {} as Record<string, number>;
+  // M73：未读重算节流（时间 + 各会话上次计算时的 messageCount）
+  private unreadAt: number = 0;
+  private forceUnread: boolean = true;
+  private unreadMc: Record<string, number> = {} as Record<string, number>;
+  // M58：呼吸动画是否在跑；M64：定时器驱动
+  private breathAnimating: boolean = false;
+  private breathTimer: number = -1;
+  // M59：圆点显示/隐藏延迟计时器
+  private runDotShowTimer: number = -1;
+  private runDotHideTimer: number = -1;
+  private polling: boolean = false;
+
+  private async load(silent: boolean = false): Promise<void> {
+    if (this.client === null) {
+      return;
+    }
+    this.loading = this.sessions.length === 0;
+    if (!silent) {
+      this.errorText = '';
+    }
+    try {
+      // M66：列表与「来过 N 天」/足迹热力同源——统一取 100 条（REST 上限 100），
+      // 之前列表 30 条、热力另拉 100 条且含归档会话，导致主页来过天数与足迹页天数不一致
+      const all = await this.client.sessions(100);
+      // M42：旧归档记录缺摘要/时间 → 用服务端列表里的同 id 会话回填并落盘
+      let backfilled = false;
+      const liveById: Record<string, SessionInfo> = {} as Record<string, SessionInfo>;
+      for (const s of all) {
+        liveById[s.sessionId] = s;
+      }
+      const nextArch: Array<ArchItem> = [];
+      for (const a of this.archived) {
+        const live = liveById[a.id];
+        const needPv = a.preview === undefined || a.preview.length === 0;
+        const needTm = a.lastActiveAt === undefined || a.lastActiveAt.length === 0;
+        if (live !== undefined && (needPv || needTm)) {
+          nextArch.push({
+            id: a.id,
+            title: a.title.length > 0 ? a.title : live.title,
+            preview: needPv ? live.preview : a.preview,
+            lastActiveAt: needTm ? live.lastActiveAt : a.lastActiveAt
+          } as ArchItem);
+          backfilled = true;
+        } else {
+          nextArch.push(a);
+        }
+      }
+      if (backfilled) {
+        this.archived = nextArch;
+        await this.saveArchived();
+      }
+      // M19：本地归档的会话不显示在主列表
+      const hidden: Record<string, boolean> = {} as Record<string, boolean>;
+      for (const a of this.archived) {
+        hidden[a.id] = true;
+      }
+      // M62：REST 列表不带 running，重建列表时沿用上一轮的运行态（交给 refreshLive 粘性逻辑收尾）
+      const prevRun: Record<string, boolean> = {} as Record<string, boolean>;
+      for (const s0 of this.sessions) {
+        prevRun[s0.sessionId] = s0.running;
+      }
+      this.sessions = all.filter((s: SessionInfo): boolean => hidden[s.sessionId] !== true)
+        .map((s: SessionInfo): SessionInfo => {
+          return {
+            sessionId: s.sessionId, title: s.title, preview: s.preview,
+            running: prevRun[s.sessionId] === true || s.running,
+            lastActiveAt: s.lastActiveAt, messageCount: s.messageCount, pinned: s.pinned
+          } as SessionInfo;
+        });
+      // M63：未读改为「行 id 水位」口径——seen 存上次已读到的最大原始行 id；
+      // 拉每会话最新一页，id > seen 的行里只数「可见 AI 回复」（不含自己发的、不含思考/工具行）
+      // （旧版 seen 存的是 message_count 小整数，见下方一次性迁移）
+      // M73：未读重算节流——每会话都要拉一页消息，不能每个 5s 轮询都全量拉；
+      // 12s 内不重算（回到本页时 forceUnread 立即重算），且某会话 messageCount 未变则直接沿用上次结果
+      const nowMs = Date.now();
+      if (this.ctx !== null && (this.forceUnread || nowMs - this.unreadAt >= 12000)) {
+        this.forceUnread = false;
+        this.unreadAt = nowMs;
+        const seen = await getSeenCounts(this.ctx);
+        const nextU: Record<string, number> = {} as Record<string, number>;
+        for (const s of this.sessions) {
+          const was = seen[s.sessionId];
+          // M18：从未在本 App 打开过的对话不报未读（否则历史会话全带 +N）
+          if (was === undefined) {
+            continue;
+          }
+          if (this.client === null) {
+            continue;
+          }
+          // messageCount 与上次算过的一样 → 没有新行，沿用上次未读数（不再拉消息）
+          if (this.unreadMc[s.sessionId] !== undefined && this.unreadMc[s.sessionId] === s.messageCount) {
+            const prev = this.unread[s.sessionId];
+            if (prev !== undefined && prev > 0) {
+              nextU[s.sessionId] = prev;
+            }
+            continue;
+          }
+          try {
+            const pg = await this.client.messagesPage(s.sessionId, 80, '');
+            const rows = pg.rows;
+            let maxId = 0;
+            for (const rr of rows) {
+              if (rr.id !== undefined && rr.id > maxId) {
+                maxId = rr.id;
+              }
+            }
+            this.unreadMc[s.sessionId] = s.messageCount;
+            if (was < 1000000) {
+              // 旧版水位（message_count，几千的量级）→ 迁移为当前最大行 id，本次不算未读
+              if (maxId > 0) {
+                await setSeenCount(this.ctx, s.sessionId, maxId);
+              }
+              continue;
+            }
+            if (maxId <= was) {
+              continue;
+            }
+            let c = 0;
+            for (const rr of rows) {
+              if (rr.id === undefined || rr.id <= was) {
+                continue;
+              }
+              if (this.isVisibleAssistantRow(rr.role, rr.rowKind, rr.text)) {
+                c++;
+              }
+            }
+            if (c > 0) {
+              nextU[s.sessionId] = c;
+            }
+          } catch (e) {
+            // 拉取失败：本次不报未读，下次刷新再算
+          }
+        }
+        this.unread = nextU;
+      }
+      setCachedSessions(this.sessions);
+      this.noteLink(true);
+      this.syncBreath();
+    } catch (e) {
+      const err = e as Error;
+      this.noteLink(false);
+      if (!silent) {
+        this.errorText = err.message.length > 0 ? err.message : '加载失败';
+      }
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  /** M63：未读计数用的「可见 AI 回复」判定——排除思考/工具/工具结果行与纯 JSON 工具输出 */
+  private isVisibleAssistantRow(role: string, rowKind: string, text: string): boolean {
+    if (role !== 'assistant') {
+      return false;
+    }
+    const t = text.trim();
+    if (t.length === 0) {
+      return false;
+    }
+    if (rowKind === 'tool' || rowKind === 'tool_result' || rowKind === 'reasoning' || rowKind === 'thinking') {
+      return false;
+    }
+    const wrapped = (t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']'));
+    if (wrapped && (t.indexOf('"tool_call_id"') >= 0 || t.indexOf('"tool_use_id"') >= 0
+      || t.indexOf('"content"') >= 0 || t.indexOf('"result"') >= 0 || t.indexOf('"output"') >= 0)) {
+      return false;
+    }
+    return true;
+  }
+
+  /** M58：按是否存在运行中会话启停呼吸动画；M59：圆点显隐加延迟，避免思考/工具轮次间 run 抖动导致行闪烁 */
+  private syncBreath(): void {
+    let any = false;
+    for (const s of this.sessions) {
+      if (s.running) {
+        any = true;
+        break;
+      }
+    }
+    if (any) {
+      if (this.runDotHideTimer >= 0) {
+        clearTimeout(this.runDotHideTimer);
+        this.runDotHideTimer = -1;
+      }
+      if (this.showRunDot) {
+        this.startBreath();
+        return;
+      }
+      if (!this.showRunDot && this.runDotShowTimer < 0) {
+        this.runDotShowTimer = setTimeout(() => {
+          this.runDotShowTimer = -1;
+          this.showRunDot = true;
+          this.startBreath();
+        }, 600);
+      }
+    } else {
+      if (this.runDotShowTimer >= 0) {
+        clearTimeout(this.runDotShowTimer);
+        this.runDotShowTimer = -1;
+      }
+      if (this.showRunDot && this.runDotHideTimer < 0) {
+        this.runDotHideTimer = setTimeout(() => {
+          this.runDotHideTimer = -1;
+          this.showRunDot = false;
+          this.stopBreath();
+        }, 1500);
+      }
+    }
+  }
+
+  /** M64：改用定时器驱动正弦呼吸（M95：周期改 2000ms，50ms 一帧）——不再依赖 animateTo 的无限循环，
+      避免列表每 5s 重建/状态刷新把隐式动画打断导致呼吸莫名停止 */
+  private startBreath(): void {
+    if (this.breathTimer >= 0) {
+      return;
+    }
+    this.breathAnimating = true;
+    const t0 = Date.now();
+    const period = 2000;
+    this.breathTimer = setInterval(() => {
+      const ph = ((Date.now() - t0) % period) / period;
+      this.runBreath = 0.35 + 0.65 * (0.5 + 0.5 * Math.cos(2 * Math.PI * ph));
+    }, 50);
+  }
+
+  private stopBreath(): void {
+    if (this.breathTimer >= 0) {
+      clearInterval(this.breathTimer);
+      this.breathTimer = -1;
+    }
+    this.breathAnimating = false;
+    this.runBreath = 1;
+  }
+
+  /** M43：连接状态灯——绿=正常；黄=正在连接/刚恢复/断断续续（单次失败或恢复后一个周期）；灰=连续两次失败 */
+  private noteLink(ok: boolean): void {
+    if (ok) {
+      const recovering = this.link === 'off' || this.failStreak > 0;
+      this.failStreak = 0;
+      const nl = recovering ? 'warn' : 'ok';
+      this.link = nl;
+      AppStorage.SetOrCreate('hermes.linkState', nl);
+    } else {
+      this.failStreak++;
+      const nl = this.failStreak >= 2 ? 'off' : 'warn';
+      this.link = nl;
+      AppStorage.SetOrCreate('hermes.linkState', nl);
+    }
+  }
+
+  private linkColor(): string {
+    if (this.link === 'ok') {
+      return '#34C759';
+    }
+    if (this.link === 'warn' || this.link === 'connecting') {
+      return '#FF9F0A';
+    }
+    // M160：灰灯颜色深浅两套原来写反了（深色底给深灰看不见）
+    return this.dark ? '#99EBEEF5' : '#99182431';
+  }
+
+  private linkGlow(): string {
+    if (this.link === 'ok') {
+      return '#6634C759';
+    }
+    if (this.link === 'warn' || this.link === 'connecting') {
+      return '#66FF9F0A';
+    }
+    return '#00000000';
+  }
+
+  private async newSession(): Promise<void> {
+    if (this.loggedOut) {
+      promptAction.showToast({ message: '需要登录后使用', duration: 1800 });
+      return;
+    }
+    const server = await getServer(this.ctx!);
+    const cookie = await getCookie(this.ctx!);
+    const g = ensureGateway(server, cookie);
+    try {
+      await g.ensureConnected();
+      const p: Record<string, Object> = {};
+      p['source'] = 'gui';
+      // §8.5：新会话带会话级覆盖（来自上次胶囊选择；空=不传，跟默认档）
+      const lp = getLastPick();
+      if (lp['model'].length > 0 && lp['provider'].length > 0) {
+        p['model'] = lp['model'];
+        p['provider'] = lp['provider'];
+      }
+      // canonical 合同字段是 reasoning（不含 none；「关闭」=省略跟默认档）
+      if (lp['effort'].length > 0 && lp['effort'] !== 'none') {
+        p['reasoning'] = lp['effort'];
+      }
+      const snap = await g.call('session.create', p);
+      const sid = typeof snap['session_id'] === 'string' ? snap['session_id'] as string : '';
+      if (sid.length === 0) {
+        throw new Error('未返回 session_id');
+      }
+      const info = snap['info'] as Record<string, Object>;
+      let t = '新会话';
+      if (info !== undefined && info !== null && typeof info['title'] === 'string') {
+        t = info['title'] as string;
+      }
+      // 用 pushUrl：返回时应回到会话列表，不能用 replaceUrl 把列表页挤掉（否则返回=退 APP）
+      await router.pushUrl({ url: 'pages/ChatPage',
+        params: { sessionId: sid, title: t } as ChatParams });
+    } catch (e) {
+      // C5：新建失败不再写 errorText（会整个列表被错误视图替换），改用 toast 提示
+      const err = e as Error;
+      promptAction.showToast({ message: '新建会话失败: ' + err.message, duration: 3000 });
+    }
+  }
+
+  private async logout(): Promise<void> {
+    resetGateway();
+    await clearSession(this.ctx!);
+    await router.replaceUrl({ url: 'pages/ConnectPage' });
+  }
+}
+interface ChatParams {
+  sessionId: string;
+  title: string;
+}
+
+/** 筛选胶囊（全部 / 运行中 / 未读） */
+interface FilterChip {
+  key: string;
+  label: string;
+}
+
+/** 展示行：普通会话行 或 底部折叠文件夹行 */
+interface DisplayItem {
+  isFolder: boolean;
+  session: SessionInfo | null;
+  key: string;
+  folderCount: number;
+  folderUnread: number;
+  isChild?: boolean;
+  childLast?: boolean;
+  isArchiveRow?: boolean;
+  archivedItem?: ArchItem;
+}
+
+/** M19：本地归档条目 */
+interface ArchItem {
+  id: string;
+  title: string;
+  // M42：归档记录带上一行摘要与最近时间（与主列表/文件夹子会话卡片同构显示）
+  preview?: string;
+  lastActiveAt?: string;
+}
+
+/** 相对时间：刚刚 / N分钟前 / 今天 HH:mm / 昨天 / MM-DD */
+function fmtTime(iso: string): string {
+  if (iso.length === 0) {
+    return '';
+  }
+  let d: Date;
+  if (/^[0-9]+(\.[0-9]+)?$/.test(iso)) {
+    // epoch 秒（服务端 last_active）
+    d = new Date(parseFloat(iso) * 1000);
+  } else {
+    d = new Date(iso);
+  }
+  if (isNaN(d.getTime())) {
+    return iso;
+  }
+  const now = new Date();
+  const pad = (n: number): string => n < 10 ? '0' + n : '' + n;
+  const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+  const diffMs = now.getTime() - d.getTime();
+  const diffMin = Math.floor(diffMs / 60000);
+  if (diffMin < 1) {
+    return '刚刚';
+  }
+  if (diffMin < 60) {
+    return diffMin + '分钟前';
+  }
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()
+    && d.getDate() === now.getDate();
+  if (sameDay) {
+    return '今天 ' + hm;
+  }
+  const yesterday = new Date(now.getTime() - 86400000);
+  const isYesterday = d.getFullYear() === yesterday.getFullYear() && d.getMonth() === yesterday.getMonth()
+    && d.getDate() === yesterday.getDate();
+  if (isYesterday) {
+    return '昨天 ' + hm;
+  }
+  return pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}

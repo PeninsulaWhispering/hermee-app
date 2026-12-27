@@ -1,0 +1,703 @@
+import router from '@ohos.router';
+import { autoFillManager } from '@kit.AbilityKit';
+import { BottomTabs } from '../components/BottomTabs';
+import window from '@ohos.window';
+import common from '@ohos.app.ability.common';
+import { getServer, getCookie, getUsername, getPassword, setServer, setCookie, setUsername, setPassword,
+  getSavedConnections, setSavedConnections } from '../common/Prefs';
+import { AuthManager } from '../net/AuthManager';
+import { hostOf, isPrivateHost, transportVerdict, isInsecurePrivate } from '../net/Transport';
+import { ApiClient, normalizeServer } from '../net/HttpClient';
+import { LoginResult } from '../model/Types';
+import { AppTheme } from '../common/AppTheme';
+import { resetGateway } from '../store/AppSession';
+import promptAction from '@ohos.promptAction';
+
+/** M68：收藏的服务器连接信息 */
+interface SavedConn {
+  server: string;
+  username: string;
+  password: string;
+}
+
+@Entry
+@Component
+struct ConnectPage {
+  // M72：地址拆成「地址（主机）」+「端口」两格
+  @State hostText: string = '';
+  @State portText: string = '';
+  @State username: string = '';
+  @State password: string = '';
+  @State statusText: string = '';
+  @State statusErr: boolean = false;   // C12：仅失败信息标红，进度/中性用次级文字色
+  @State busy: boolean = false;
+  @State checked: boolean = false;
+  /** M170：用户已确认过明文私网连接的服务器地址（同一个地址不再重复弹提示） */
+  @State insecureOkFor: string = '';
+  /** M173：系统自动填充开关（仅登录成功那次跳转保持开启，其余离开本页的跳转前必须关掉，否则系统每次页面切换都弹「保存密码」） */
+  @State autoFillEnabled: boolean = true;
+  // M7批C 第 5 项：登录前服务器状态（version + 网关在线点）
+  @State statusVersion: string = AppStorage.Get<string>('hermes.connVersion') ?? '';
+  // M97：上次探测结果放 AppStorage，切回连接页首帧直接沿用（原来 statusProbed 初始 false → 整行「网关在线」先隐藏再出现，看起来在闪）
+  @State gatewayRunning: boolean = AppStorage.Get<boolean>('hermes.connRunning') ?? false;
+  // M94：首帧就用 AppTheme 已解析的深浅色（原来固定 false，深色模式下切页首帧是浅色 → 闪烁）
+  @State dark: boolean = AppTheme.isDark();
+  @StorageProp('themeTick') @Watch('onThemeTick') themeTick: number = 0;
+  /** M175：软键盘高度（vp）——输入时隐藏底部悬浮三键，避免三键被顶到输入法上方 */
+  @StorageProp('kbHeight') kbHeight: number = 0;
+
+  onThemeTick(): void {
+    this.dark = AppTheme.isDark();
+  }
+  @State statusProbed: boolean = AppStorage.Get<boolean>('hermes.connProbed') ?? false;
+  // M74：密码明文/密文切换（替代内置显示密码图标）
+  @State pwdVisible: boolean = false;
+
+  // M68：收藏的连接信息列表
+  @State saved: Array<SavedConn> = [];
+  private ctx: common.Context | null = null;
+
+  async aboutToAppear(): Promise<void> {
+    this.ctx = getContext(this) as common.Context;
+    await AppTheme.load(this.ctx);   // B1：解析深浅色语义 token
+    this.dark = AppTheme.isDark();
+    const savedServer = await getServer(this.ctx);
+    if (savedServer.length > 0) {
+      this.fillAddr(savedServer);
+    }
+    this.username = await getUsername(this.ctx);
+    this.password = await getPassword(this.ctx);
+    this.probeStatus(this.buildServer());
+    await this.loadSaved();
+    // 已有 cookie 则自动校验并直接进入（M31：从主界面左滑手动进来时 manual=true，停留展示登录界面）
+    let manual = false;
+    try {
+      const p = router.getParams() as Record<string, Object>;
+      if (p !== undefined && p !== null && p['manual'] === true) {
+        manual = true;
+      }
+    } catch (e) {
+      // 无参数
+    }
+    const savedCookie = await getCookie(this.ctx);
+    if (!manual && savedServer.length > 0 && savedCookie.length > 0) {
+      this.busy = true;
+      this.setStatus('正在验证已保存的会话…', false);
+      const client = new ApiClient(savedServer, savedCookie);
+      try {
+        await client.me();
+        this.autoFillEnabled = false;
+        // 等 enableAutoFill(false) 生效后再跳转
+        await new Promise<void>((resolve) => {
+          setTimeout(() => {
+            resolve();
+          }, 150);
+        });
+        await router.replaceUrl({ url: 'pages/SessionsPage' });
+        return;
+      } catch (e) {
+        this.setStatus('已保存会话失效，请重新登录', true);
+      }
+      this.busy = false;
+    }
+    this.checked = true;
+  }
+
+  /** C12：统一状态行入口（msg + 是否失败） */
+  private setStatus(msg: string, isErr: boolean): void {
+    this.statusText = msg;
+    this.statusErr = isErr;
+  }
+
+  /** A1：状态栏高度（EntryAbility 写入；读不到 fallback 0，单位 vp） */
+  private topInset(): number {
+    const h = AppStorage.get<number>('statusBarHeight');
+    return h !== undefined ? h : 0;
+  }
+
+  /**
+   * M176：手动提交保存请求（账号 + 密码）。
+   * 账号框/密码框都开自动填充（账号+密码成对，点任一框都可唤出保险箱填充）；
+   * 登录成功后这里再显式把账号密码交给系统密码保险箱保存（不依赖页面跳转时机）。
+   */
+  private saveToPasswordVault(): void {
+    if (this.username.length === 0 || this.password.length === 0) {
+      return;
+    }
+    try {
+      const req: autoFillManager.SaveRequest = {
+        viewData: {
+          bundleName: 'com.hermee.app',
+          pageUrl: 'pages/ConnectPage',
+          pageNodeInfos: [
+            {
+              id: 1, autoFillType: autoFillManager.AutoFillType.USER_NAME, value: this.username,
+              placeholder: '用户名', rect: { left: 0, top: 0, width: 1, height: 1 }, isFocus: false
+            },
+            {
+              id: 2, autoFillType: autoFillManager.AutoFillType.PASSWORD, value: this.password,
+              placeholder: '密码', rect: { left: 0, top: 0, width: 1, height: 1 }, isFocus: false
+            }
+          ],
+          pageRect: { left: 0, top: 0, width: 1, height: 1 }
+        }
+      };
+      autoFillManager.requestAutoSave(this.getUIContext(), req);
+    } catch (e) {
+      // 忽略：设备未开启密码保险箱或 API 不可用时跳过
+    }
+  }
+
+  /** M173：返回键离开本页前先关掉系统自动填充，避免触发系统「保存密码」提示 */
+  onBackPress(): boolean {
+    this.autoFillEnabled = false;
+    return false;
+  }
+
+  build() {
+    Stack() {
+    Column() {
+    Scroll() {
+      Column() {
+        // 品牌
+        Column({ space: 6 }) {
+          // M68：去掉顶部对话气泡图标，品牌名改鹤觅Agent
+          Text('鹤觅Agent')
+            .fontSize(28)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(AppTheme.textMain())
+          Text('连接你的 Hermes 网关')
+            .fontSize(13)
+            .fontColor(AppTheme.textSub())
+        }
+        .margin({ top: 36, bottom: 18 })
+
+        // 服务器状态（version + 网关在线点）
+        if (this.statusProbed) {
+          Row({ space: 6 }) {
+            Circle({ width: 8, height: 8 }).fill(this.gatewayRunning ? '#22C55E' : AppTheme.textSub())
+            Text(this.gatewayRunning ? '网关在线' : '网关未运行')
+              .fontSize(12)
+              .fontColor(this.gatewayRunning ? '#22C55E' : AppTheme.textSub())
+            if (this.statusVersion.length > 0) {
+              Text('v' + this.statusVersion)
+                .fontSize(12)
+                .fontColor(AppTheme.textSub())
+            }
+          }
+          .alignItems(VerticalAlign.Center)
+          .margin({ bottom: 16 })
+        }
+
+        // 表单卡片：服务器 + 账号密码 + 主按钮
+        Column() {
+          Text('服务器')
+            .fontSize(12)
+            .fontColor(AppTheme.textSub())
+            .alignSelf(ItemAlign.Start)
+            .margin({ bottom: 6 })
+          // M72：地址拆两格——地址（主机）+ 端口，各自带默认提示
+          Row({ space: 8 }) {
+            Text('地址')
+              .fontSize(14)
+              .fontColor(AppTheme.textSub())
+              .width(40)
+            TextInput({ text: this.hostText, placeholder: '192.168.1.100' })
+              .enableAutoFill(false)
+              .layoutWeight(1)
+              .height(44)
+              .fontSize(15)
+              .borderRadius(12)
+              .fontColor(AppTheme.textMain())
+              .placeholderColor(AppTheme.textSub())
+              .caretColor(AppTheme.accent())
+              .backgroundColor(AppTheme.inputBg())
+              .border({ width: 1, color: AppTheme.cardBorder() })
+              .onChange((v: string) => {
+                this.hostText = v;
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .margin({ bottom: 10 })
+
+          Row({ space: 8 }) {
+            Text('端口')
+              .fontSize(14)
+              .fontColor(AppTheme.textSub())
+              .width(40)
+            TextInput({ text: this.portText, placeholder: '9120' })
+              .type(InputType.Number)
+              .enableAutoFill(false)
+              .layoutWeight(1)
+              .height(44)
+              .fontSize(15)
+              .borderRadius(12)
+              .fontColor(AppTheme.textMain())
+              .placeholderColor(AppTheme.textSub())
+              .caretColor(AppTheme.accent())
+              .backgroundColor(AppTheme.inputBg())
+              .border({ width: 1, color: AppTheme.cardBorder() })
+              .onChange((v: string) => {
+                this.portText = v;
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .margin({ bottom: 10 })
+
+          Row({ space: 8 }) {
+            Text('账户')
+              .fontSize(14)
+              .fontColor(AppTheme.textSub())
+              .width(40)
+            TextInput({ text: this.username, placeholder: '用户名' })
+              .contentType(ContentType.USER_NAME)
+              .enableAutoFill(this.autoFillEnabled)
+              .layoutWeight(1)
+              .height(44)
+              .fontSize(15)
+              .borderRadius(12)
+              .fontColor(AppTheme.textMain())
+              .placeholderColor(AppTheme.textSub())
+              .caretColor(AppTheme.accent())
+              .backgroundColor(AppTheme.inputBg())
+              .border({ width: 1, color: AppTheme.cardBorder() })
+              .onChange((v: string) => {
+                this.username = v;
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .margin({ bottom: 10 })
+
+          Row({ space: 8 }) {
+            Text('密码')
+              .fontSize(14)
+              .fontColor(AppTheme.textSub())
+              .width(40)
+            // M74/M75：回到输入框内图标形态——内置图标深色不反色，改为框内右侧自绘眼睛图标（随主题次级灰）
+            Stack({ alignContent: Alignment.End }) {
+              TextInput({ text: this.password, placeholder: '密码' })
+                .type(this.pwdVisible ? InputType.Normal : InputType.Password)
+                .contentType(ContentType.PASSWORD)
+                .enableAutoFill(this.autoFillEnabled)
+                .showPasswordIcon(false)
+                .width('100%')
+                .height(44)
+                .fontSize(15)
+                .borderRadius(12)
+                .padding({ right: 38 })
+                .fontColor(AppTheme.textMain())
+                .placeholderColor(AppTheme.textSub())
+                .caretColor(AppTheme.accent())
+                .backgroundColor(AppTheme.inputBg())
+                .border({ width: 1, color: AppTheme.cardBorder() })
+                .onChange((v: string) => {
+                  this.password = v;
+                })
+              SymbolGlyph(this.pwdVisible ? $r('sys.symbol.eye') : $r('sys.symbol.eye_slash'))
+                .fontSize(18)
+                .fontColor([AppTheme.textSub()])
+                .padding({ right: 12, top: 12, bottom: 12, left: 8 })
+                .onClick(() => {
+                  this.pwdVisible = !this.pwdVisible;
+                })
+            }
+            .layoutWeight(1)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .margin({ bottom: 16 })
+
+          // M68：连接按钮旁加收藏按钮；下方列出已收藏的连接，点一条直接登录并进入对话主页
+          Row({ space: 10 }) {
+            Button(this.busy ? '连接中…' : '连接')
+              .layoutWeight(1)
+              .height(46)
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(AppTheme.onAccent())
+              .backgroundColor(AppTheme.accent())
+              .borderRadius(12)
+              .enabled(!this.busy)
+              .opacity(this.busy ? 0.6 : 1)
+              .onClick(() => {
+                this.doConnect();
+              })
+            Button('收藏')
+              .width(76)
+              .height(46)
+              .fontSize(14)
+              .fontColor(AppTheme.accent())
+              .backgroundColor(AppTheme.chipBg())
+              .borderRadius(12)
+              .enabled(!this.busy)
+              .onClick(() => {
+                this.saveCurrent();
+              })
+          }
+          .width('100%')
+
+          if (this.statusText.length > 0) {
+            Text(this.statusText)
+              .fontSize(13)
+              .fontColor(this.statusErr ? '#E06040' : AppTheme.textSub())
+              .margin({ top: 12 })
+              .width('100%')
+              .textAlign(TextAlign.Center)
+          }
+        }
+        .padding(16)
+        .borderRadius(18)
+        .backgroundColor(AppTheme.cardBg())
+        .border({ width: 1, color: AppTheme.cardBorder() })
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+
+        // M70：已收藏独立成块——左侧黄色五角星；行内不再放删除号，左滑才显示「删除」
+        if (this.saved.length > 0) {
+          Column() {
+            // M71：标题格式与「服务器」块一致（12 号次级色），五角星移到每条收藏左侧
+            Text('已收藏')
+              .fontSize(12)
+              .fontColor(AppTheme.textSub())
+              .alignSelf(ItemAlign.Start)
+              .margin({ bottom: 6 })
+
+            List({ space: 8 }) {
+              ForEach(this.saved, (c: SavedConn, idx: number) => {
+                ListItem() {
+                  Row({ space: 8 }) {
+                    // M71：黄色五角星放在收藏条目左侧
+                    Text('★')
+                      .fontSize(16)
+                      .fontColor('#F5B800')
+                    Column({ space: 2 }) {
+                      Text(c.username + ' @ ' + c.server)
+                        .fontSize(14)
+                        .fontColor(AppTheme.textMain())
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      Text('点击直接连接')
+                        .fontSize(11)
+                        .fontColor(AppTheme.textSub())
+                    }
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1)
+                  }
+                  .width('100%')
+                  .height(60)
+                  .padding({ left: 12, right: 12 })
+                  .borderRadius(12)
+                  .backgroundColor(AppTheme.inputBg())
+                  .border({ width: 1, color: AppTheme.cardBorder() })
+                  .enabled(!this.busy)
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+                  .onClick(() => {
+                    this.connectSaved(c);
+                  })
+                }
+                .swipeAction({
+                  end: {
+                    builder: (): void => {
+                      this.savedDelBtn(idx);
+                    }
+                  } as SwipeActionItem
+                } as SwipeActionOptions)
+              }, (c: SavedConn, idx: number) => c.server + '|' + c.username + '|' + idx)
+            }
+            .width('100%')
+            .height(this.saved.length * 60 + (this.saved.length > 0 ? this.saved.length - 1 : 0) * 8)
+          }
+          .padding(16)
+          .borderRadius(18)
+          .backgroundColor(AppTheme.cardBg())
+          .border({ width: 1, color: AppTheme.cardBorder() })
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .margin({ top: 12 })
+        }
+      }
+      .width('100%')
+      .padding({ left: 18, right: 18, bottom: 100 })
+      .alignItems(HorizontalAlign.Center)
+    }
+    .width('100%')
+    .height('100%')
+    .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(AppTheme.pageBg())
+    .padding({ top: this.topInset() })
+    // M35：底部悬浮三键（覆盖在内容之上）；M175：输入法弹出时隐藏（否则会被顶到输入法上方）
+    if (this.kbHeight <= 0) {
+      Column() {
+        BottomTabs({
+          active: 'connect',
+          dark: this.dark,
+          onBeforeSwitch: () => {
+            // 非登录成功的页签跳转：关掉系统自动填充，避免弹「保存账号密码」
+            this.autoFillEnabled = false;
+          }
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.End)
+      .alignItems(HorizontalAlign.Center)
+      .hitTestBehavior(HitTestMode.Transparent)
+    }
+    }
+    .width('100%')
+    .height('100%')
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+  }
+
+  /** M7批C 第 5 项：登录前探测 /api/status（宽松：探不到则灰点） */
+  private async probeStatus(server: string): Promise<void> {
+    if (server.length === 0) {
+      return;
+    }
+    try {
+      const client = new ApiClient(server, '');
+      const st = await client.status();
+      this.statusVersion = st.version;
+      this.gatewayRunning = st.ok && st.gatewayRunning;
+    } catch (e) {
+      this.statusVersion = '';
+      this.gatewayRunning = false;
+    } finally {
+      this.statusProbed = true;
+      AppStorage.SetOrCreate('hermes.connProbed', true);
+      AppStorage.SetOrCreate('hermes.connVersion', this.statusVersion);
+      AppStorage.SetOrCreate('hermes.connRunning', this.gatewayRunning);
+    }
+  }
+
+  // M70/M71：已收藏条目左滑露出的删除按钮——与对话列表的删除按钮同款（60×60 圆角 14、#DC2626、trash 图标 16 + 11 号「删除」）
+  @Builder
+  savedDelBtn(idx: number) {
+    Row({ space: 4 }) {
+      Column() {
+        SymbolGlyph($r('sys.symbol.trash'))
+          .fontSize(16)
+          .fontColor(['#FFFFFF'])
+        Text('删除')
+          .fontSize(11)
+          .fontColor('#FFFFFF')
+          .margin({ top: 3 })
+      }
+      .justifyContent(FlexAlign.Center)
+      .width(60)
+      .height(60)
+      .borderRadius(18)
+      .backgroundColor('#DC2626')
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .onClick(() => {
+        this.removeSaved(idx);
+      })
+    }
+    .height('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 4, right: 4 })
+  }
+
+  /** M72：保存的完整地址 → 主机 / 端口 两格（https 保留在主机格里，避免重连被降级成 http） */
+  private fillAddr(url: string): void {
+    let u = url.trim();
+    let prefix = '';
+    if (u.startsWith('http://')) {
+      u = u.substring(7);
+    } else if (u.startsWith('https://')) {
+      u = u.substring(8);
+      prefix = 'https://';
+    }
+    const slash = u.indexOf('/');
+    if (slash >= 0) {
+      u = u.substring(0, slash);
+    }
+    const colon = u.lastIndexOf(':');
+    if (colon > 0) {
+      this.hostText = prefix + u.substring(0, colon);
+      this.portText = u.substring(colon + 1);
+    } else {
+      this.hostText = prefix + u;
+      this.portText = '';
+    }
+  }
+
+  /** M72/M170：主机 + 端口 → 规范地址（空端口默认 9120；未写 scheme 时私网 http / 公网 https） */
+  private buildServer(): string {
+    let raw = this.hostText.trim();
+    let scheme = '';
+    if (raw.startsWith('https://')) {
+      scheme = 'https://';
+      raw = raw.substring(8);
+    } else if (raw.startsWith('http://')) {
+      scheme = 'http://';
+      raw = raw.substring(7);
+    }
+    while (raw.endsWith('/')) {
+      raw = raw.substring(0, raw.length - 1);
+    }
+    if (raw.length === 0) {
+      return '';
+    }
+    const p = this.portText.trim().length > 0 ? this.portText.trim() : '9120';
+    const sch = scheme.length > 0 ? scheme : (isPrivateHost(hostOf(raw)) ? 'http://' : 'https://');
+    return normalizeServer(sch + raw + ':' + p);
+  }
+
+  // ── M68：收藏连接信息 ──
+  private async loadSaved(): Promise<void> {
+    if (this.ctx === null) {
+      return;
+    }
+    try {
+      const raw = await getSavedConnections(this.ctx);
+      const arr = JSON.parse(raw) as Array<Record<string, Object>>;
+      const out: Array<SavedConn> = [];
+      if (arr !== null && arr !== undefined) {
+        for (const o of arr) {
+          const srv = typeof o['server'] === 'string' ? o['server'] as string : '';
+          const usr = typeof o['username'] === 'string' ? o['username'] as string : '';
+          const pwd = typeof o['password'] === 'string' ? o['password'] as string : '';
+          if (srv.length > 0 && usr.length > 0) {
+            out.push({ server: srv, username: usr, password: pwd } as SavedConn);
+          }
+        }
+      }
+      this.saved = out;
+    } catch (e) {
+      this.saved = [];
+    }
+  }
+
+  private async persistSaved(): Promise<void> {
+    if (this.ctx === null) {
+      return;
+    }
+    try {
+      await setSavedConnections(this.ctx, JSON.stringify(this.saved));
+    } catch (e) {
+      // 忽略
+    }
+  }
+
+  private saveCurrent(): void {
+    const server = this.buildServer();
+    const user = this.username.trim();
+    if (server.length === 0 || user.length === 0 || this.password.length === 0) {
+      this.setStatus('请先填好地址、端口、账户和密码再收藏', true);
+      return;
+    }
+    const next: Array<SavedConn> = [];
+    next.push({ server: server, username: user, password: this.password } as SavedConn);
+    for (const c of this.saved) {
+      if (c.server === server && c.username === user) {
+        continue;
+      }
+      next.push(c);
+    }
+    while (next.length > 6) {
+      next.pop();
+    }
+    this.saved = next;
+    this.persistSaved();
+    promptAction.showToast({ message: '已收藏', duration: 1500 });
+  }
+
+  private removeSaved(idx: number): void {
+    const next: Array<SavedConn> = [];
+    for (let i = 0; i < this.saved.length; i++) {
+      if (i !== idx) {
+        next.push(this.saved[i]);
+      }
+    }
+    this.saved = next;
+    this.persistSaved();
+  }
+
+  /** M68：点已收藏项 → 回填三个输入框并直接连接，成功后进对话主页 */
+  private async connectSaved(c: SavedConn): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    this.fillAddr(c.server);
+    this.username = c.username;
+    this.password = c.password;
+    this.probeStatus(c.server);
+    await this.doConnect();
+  }
+
+  private async doConnect(): Promise<void> {
+    const server = this.buildServer();
+    if (server.length === 0 || this.username.length === 0 || this.password.length === 0) {
+      this.setStatus('请填写地址、端口、账户和密码', true);
+      return;
+    }
+    // M170 传输安全：公网明文 HTTP 直接拒绝；私网明文需用户明确确认一次
+    const verdict = transportVerdict(server);
+    if (verdict.length > 0) {
+      this.setStatus(verdict, true);
+      return;
+    }
+    if (isInsecurePrivate(server) && this.insecureOkFor !== server) {
+      AlertDialog.show({
+        title: '非加密连接提示',
+        message: '当前地址使用 HTTP 明文连接（仅建议在可信的局域网/内网使用）。账号、密码与对话内容不会被加密，可能被同一网络内的其他人截获。\n\n如需加密连接，请把地址改为 https:// 开头（或把主机名填成 https://主机）。',
+        autoCancel: true,
+        alignment: DialogAlignment.Center,
+        primaryButton: {
+          value: '取消',
+          action: () => {
+          }
+        },
+        secondaryButton: {
+          value: '仍要继续',
+          fontColor: '#DC2626',
+          action: () => {
+            this.insecureOkFor = server;
+            this.doConnect();
+          }
+        }
+      });
+      return;
+    }
+    this.busy = true;
+    try {
+      this.setStatus('探测服务器…', false);
+      const client = new ApiClient(server, '');
+      const st = await client.status();
+      if (!st.ok) {
+        this.setStatus('服务器无响应（探活失败）', true);
+        return;
+      }
+      this.setStatus('登录中…', false);
+      const r: LoginResult = await client.login(this.username, this.password);
+      if (!r.ok) {
+        this.setStatus(r.message, true);
+        return;
+      }
+      await setServer(this.ctx!, server);
+      await setCookie(this.ctx!, client.getCookie());
+      AuthManager.markLoggedIn(client.getCookie());
+      await setUsername(this.ctx!, this.username);
+      await setPassword(this.ctx!, this.password);
+      resetGateway();
+      this.setStatus('校验身份…', false);
+      await client.me();
+      this.setStatus('', false);
+      // M172/M176：登录成功 → 拉起系统密码保险箱保存提示
+      this.saveToPasswordVault();
+      await router.replaceUrl({ url: 'pages/SessionsPage' });
+    } catch (e) {
+      const err = e as Error;
+      this.setStatus(err.message.length > 0 ? err.message : '连接失败', true);
+    } finally {
+      this.busy = false;
+    }
+  }
+}

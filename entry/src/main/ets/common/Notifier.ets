@@ -1,0 +1,193 @@
+import notificationManager from '@ohos.notificationManager';
+import wantAgent from '@ohos.app.ability.wantAgent';
+import { BusinessError } from '@ohos.base';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import common from '@ohos.app.ability.common';
+import { getNotifyEnabled, getNotifyKindEnabled } from './Prefs';
+
+/**
+ * 批D 第 3 项：本地通知。
+ * 门禁：App 前台（ability onForeground）不发；后台收到 message.complete / approval.request /
+ * clarify.request 时发系统通知，点击回对应会话（want parameters 带 session_id）。
+ */
+
+const TAG = 'HERMES_NOTIF';
+
+/** App 是否前台（EntryAbility onForeground/onBackground 维护） */
+let appForeground: boolean = true;
+/** 通知权限是否已确认（首次引导过就不再弹） */
+let permissionReady: boolean = false;
+/** bundleName/abilityName（EntryAbility 启动时注入，wantAgent 用） */
+let bundleName: string = 'com.hermee.app';
+const abilityName: string = 'EntryAbility';
+/** M155：通知开关（总开关 + 分场景），由 loadNotifyPrefs 从 Prefs 同步 */
+let notifyAll: boolean = true;
+const notifyKinds: Map<string, boolean> = new Map();
+notifyKinds.set('approval', true);
+notifyKinds.set('clarify', true);
+notifyKinds.set('complete', true);
+
+/** 读取 Prefs 里的通知开关到内存（启动、前台恢复、通知设置页改动时调用） */
+export async function loadNotifyPrefs(ctx: common.Context): Promise<void> {
+  try {
+    notifyAll = await getNotifyEnabled(ctx);
+    notifyKinds.set('approval', await getNotifyKindEnabled(ctx, 'approval'));
+    notifyKinds.set('clarify', await getNotifyKindEnabled(ctx, 'clarify'));
+    notifyKinds.set('complete', await getNotifyKindEnabled(ctx, 'complete'));
+  } catch (e) {
+    const err = e as Error;
+    hilog.warn(0x0000, TAG, 'load prefs err ' + err.message);
+  }
+}
+
+export function setAppForeground(v: boolean): void {
+  appForeground = v;
+}
+
+export function setNotifierBundle(b: string): void {
+  bundleName = b;
+}
+
+/**
+ * 首次引导授权（幂等；已授权直接通过）。
+ * M168：不再“调过一次就当授权成功”——requestEnableNotification 在用户此前拒绝过时会抛 1600004
+ * （弹不出授权框），旧写法把 permissionReady 置 true 且吞掉错误，导致后来点「去开启权限」直接返回、
+ * 界面毫无反应。现在每次都以 isNotificationEnabled() 的真实结果为准。
+ */
+export async function ensureNotifyPermission(uiCtx: common.UIAbilityContext): Promise<boolean> {
+  try {
+    const enabled = await notificationManager.isNotificationEnabled();
+    if (enabled) {
+      permissionReady = true;
+      return true;
+    }
+    try {
+      await notificationManager.requestEnableNotification(uiCtx);
+    } catch (e) {
+      const err = e as BusinessError;
+      hilog.warn(0x0000, TAG, 'requestEnable err ' + err.code + ' ' + err.message);
+    }
+    const after = await notificationManager.isNotificationEnabled();
+    permissionReady = after;
+    return after;
+  } catch (e) {
+    const err = e as Error;
+    hilog.warn(0x0000, TAG, 'permission err ' + err.message);
+    return false;
+  }
+}
+
+/**
+ * M168：「去开启权限」按钮专用——主动引导并回查：
+ * 1) 已开启直接返回 true；
+ * 2) 未开启 → 弹系统授权框（requestEnableNotification）；
+ * 3) 仍关闭（此前拒绝过弹不出授权框 / 用户点了取消）→ 打开本应用的通知设置半模态窗（openNotificationSettings）；
+ * 4) 窗口关闭后回查 isNotificationEnabled()，返回最终状态。
+ */
+export async function requestNotifyPermission(uiCtx: common.UIAbilityContext): Promise<boolean> {
+  let enabled = false;
+  try {
+    enabled = await notificationManager.isNotificationEnabled();
+  } catch (e) {
+    enabled = false;
+  }
+  if (enabled) {
+    permissionReady = true;
+    return true;
+  }
+  try {
+    await notificationManager.requestEnableNotification(uiCtx);
+  } catch (e) {
+    const err = e as BusinessError;
+    hilog.warn(0x0000, TAG, 'requestEnable err ' + err.code + ' ' + err.message);
+  }
+  try {
+    enabled = await notificationManager.isNotificationEnabled();
+  } catch (e) {
+    enabled = false;
+  }
+  if (enabled) {
+    permissionReady = true;
+    return true;
+  }
+  try {
+    await notificationManager.openNotificationSettings(uiCtx);
+  } catch (e) {
+    const err = e as BusinessError;
+    hilog.warn(0x0000, TAG, 'openSettings err ' + err.code + ' ' + err.message);
+  }
+  try {
+    enabled = await notificationManager.isNotificationEnabled();
+  } catch (e) {
+    enabled = false;
+  }
+  permissionReady = enabled;
+  return enabled;
+}
+
+/** 发布通知：title/text 区分场景，点击落回 sessionId 对应会话 */
+export async function notifyTurnEvent(sessionId: string, title: string, text: string,
+  force: boolean = false): Promise<void> {
+  if (!force) {
+    if (appForeground) {
+      return; // 前台运行时不发
+    }
+    if (!notifyAll) {
+      return; // 总开关关闭
+    }
+  }
+  if (!permissionReady) {
+    return; // 未授权静默跳过
+  }
+  try {
+    const info: wantAgent.WantAgentInfo = {
+      wants: [{
+        bundleName: bundleName,
+        abilityName: abilityName,
+        parameters: { 'session_id': sessionId } as Record<string, Object>
+      }],
+      operationType: wantAgent.OperationType.START_ABILITY,
+      requestCode: 0,
+      wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+    };
+    const agent = await wantAgent.getWantAgent(info);
+    const request: notificationManager.NotificationRequest = {
+      id: Math.floor(Date.now() % 2000000000),
+      content: {
+        notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+        normal: { title: title, text: text, additionalText: '' }
+      },
+      notificationSlotType: notificationManager.SlotType.SOCIAL_COMMUNICATION,
+      wantAgent: agent
+    };
+    await notificationManager.publish(request);
+    hilog.info(0x0000, TAG, 'published ' + title);
+  } catch (e) {
+    const err = e as Error;
+    hilog.warn(0x0000, TAG, 'publish err ' + err.message);
+  }
+}
+
+/** 文案分型：回复完成 / 等你审批 / 等你回答 */
+export async function notifyKind(kind: string, sessionId: string, body: string): Promise<void> {
+  const k = kind === 'approval' ? 'approval' : (kind === 'clarify' ? 'clarify' : 'complete');
+  const on = notifyKinds.get(k);
+  if (on === false) {
+    return; // 该场景已关闭（M155）
+  }
+  if (!notifyAll) {
+    return;
+  }
+  if (k === 'approval') {
+    await notifyTurnEvent(sessionId, '等你审批', body.length > 0 ? body : '有操作需要你确认');
+  } else if (k === 'clarify') {
+    await notifyTurnEvent(sessionId, '等你回答', body.length > 0 ? body : 'Hermes 有问题要问你');
+  } else {
+    await notifyTurnEvent(sessionId, '回复完成', body.length > 0 ? body : '生成已完成');
+  }
+}
+
+/** M155：测试通知（通知设置页用）——不受前台/开关影响，只要求已授权 */
+export async function notifyTest(): Promise<void> {
+  await notifyTurnEvent('', '鹤觅Agent 通知测试', '通知已正常送达，点此可回到应用', true);
+}
