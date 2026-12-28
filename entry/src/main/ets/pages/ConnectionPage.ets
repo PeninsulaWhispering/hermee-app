@@ -35,6 +35,8 @@ struct ConnectionPage {
   private probeTimer: number = -1;
   private ctx: common.Context | null = null;
   @StorageProp('themeTick') @Watch('onThemeTick') themeTick: number = 0;
+  // M224：网关版本（原「关于-服务器信息」搬到这里，与连接状态/服务器/账号放一起）
+  @StorageProp('hermes.connVersion') gwVersion: string = '';
 
   async onThemeTick(): Promise<void> {
     if (this.ctx === null) {
@@ -269,6 +271,14 @@ struct ConnectionPage {
               Row() {
                 Text('服务器').fontSize(14 * this.fontScale).fontColor(this.cLabel()).layoutWeight(1)
                 Text(this.serverLabel.length > 0 ? this.serverLabel : '未设置')
+                  .fontSize(14 * this.fontScale).fontColor(this.cSub())
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .width('100%')
+
+              Row() {
+                Text('服务器版本').fontSize(14 * this.fontScale).fontColor(this.cLabel()).layoutWeight(1)
+                Text(this.gwVersion.length > 0 ? 'v' + this.gwVersion : '—')
                   .fontSize(14 * this.fontScale).fontColor(this.cSub())
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               }

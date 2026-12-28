@@ -3,7 +3,6 @@ import router from '@ohos.router';
 import { bundleManager } from '@kit.AbilityKit';
 import { AppTheme } from '../common/AppTheme';
 import { VisualFx } from '../common/VisualFx';
-import { getServer } from '../common/Prefs';
 import { curves } from '@kit.ArkUI';
 import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp } from '../common/PageNav';
 
@@ -20,17 +19,12 @@ const FEATURES: Array<string> = [
 
 /**
  * M156：关于二级页（设置 → 关于 进入）。
- * 版本与简介 / 服务器信息（/api/status 版本、网关在线）/ 协议文档与检查更新 / 主要特性。
+ * 版本与简介 / 协议文档与检查更新 / 主要特性。
+ * M224：原「服务器信息」卡（服务器/版本/连接状态）搬到 设置→连接（ConnectionPage），与那里的连接状态/服务器/账号合并去重。
  */
 @Entry
 @Component
 struct AboutPage {
-  @State srvAddr: string = '';
-  @State srvVersion: string = '';
-  @State srvRunning: boolean = false;
-  @State srvProbed: boolean = false;
-  /** M205：直接复用全局连接状态（对话页/M201 写入），进页面不再发探测请求 */
-  @StorageProp('hermes.linkState') linkState: string = 'connecting';
   @State dark: boolean = AppTheme.isDark();
   @State fontScale: number = 1.0;
   @State acc: string = AppTheme.accent();
@@ -53,50 +47,6 @@ struct AboutPage {
     this.dark = AppTheme.isDark();
     this.fontScale = AppTheme.fontScale();
     this.acc = AppTheme.accent();
-    await this.loadServerInfo();
-  }
-
-  /** M205：服务器信息只读共享状态（Prefs 服务器地址 + AppStorage connVersion/linkState），不发网络请求 */
-  private async loadServerInfo(): Promise<void> {
-    if (this.ctx === null) {
-      return;
-    }
-    try {
-      const server = await getServer(this.ctx!);
-      this.srvAddr = server.replace('http://', '').replace('https://', '');
-    } catch (e) {
-      this.srvAddr = '';
-    }
-    const ver = AppStorage.Get<string>('hermes.connVersion');
-    this.srvVersion = ver !== undefined && ver !== null ? ver : '';
-    this.srvProbed = true;
-  }
-
-  /** 网关状态文案/颜色：复用 hermes.linkState（M201：ok/warn/connecting/off） */
-  private linkLabel(): string {
-    if (this.srvAddr.length === 0) {
-      return '未设置';
-    }
-    if (this.linkState === 'ok') {
-      return '已连接';
-    }
-    if (this.linkState === 'off') {
-      return '已断开';
-    }
-    return '连接中…';
-  }
-
-  private linkLabelColor(): string {
-    if (this.srvAddr.length === 0) {
-      return this.cSub();
-    }
-    if (this.linkState === 'ok') {
-      return '#22C55E';
-    }
-    if (this.linkState === 'off') {
-      return '#E06040';
-    }
-    return this.cSub();
   }
 
   /** 打开协议/隐私正文页 */
@@ -213,44 +163,6 @@ struct AboutPage {
                 .lineHeight(19)
                 .margin({ top: 8 })
                 .width('100%')
-            }
-            .alignItems(HorizontalAlign.Start)
-            .padding(16)
-            .borderRadius(18)
-            .backgroundColor(this.cCard())
-            .border({ width: 1, color: this.cBorder() })
-            .width('100%')
-            .margin({ bottom: 16 })
-
-            // 服务器信息
-            Column() {
-              Text('服务器信息').fontSize(15 * this.fontScale).fontWeight(FontWeight.Bold)
-                .fontColor(this.cMain()).width('100%')
-              Row() {
-                Text('服务器').fontSize(13.5 * this.fontScale).fontColor(this.cSub())
-                Text(this.srvAddr.length > 0 ? this.srvAddr : '未设置')
-                  .fontSize(13.5 * this.fontScale).fontColor(this.cMain())
-                  .margin({ left: 8 }).layoutWeight(1).textAlign(TextAlign.End)
-                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-              .width('100%').alignItems(VerticalAlign.Center).padding({ top: 8, bottom: 8 })
-
-              Row() {
-                Text('服务器版本').fontSize(13.5 * this.fontScale).fontColor(this.cSub())
-                Text(this.srvVersion.length > 0 ? 'v' + this.srvVersion : '—')
-                  .fontSize(13.5 * this.fontScale).fontColor(this.cMain())
-                  .margin({ left: 8 }).layoutWeight(1).textAlign(TextAlign.End)
-              }
-              .width('100%').alignItems(VerticalAlign.Center).padding({ top: 8, bottom: 8 })
-
-              Row() {
-                Text('连接状态').fontSize(13.5 * this.fontScale).fontColor(this.cSub())
-                Text(this.linkLabel())
-                  .fontSize(13.5 * this.fontScale)
-                  .fontColor(this.linkLabelColor())
-                  .margin({ left: 8 }).layoutWeight(1).textAlign(TextAlign.End)
-              }
-              .width('100%').alignItems(VerticalAlign.Center).padding({ top: 8, bottom: 8 })
             }
             .alignItems(HorizontalAlign.Start)
             .padding(16)
