@@ -9,7 +9,11 @@ J="$JAVA_HOME/bin/java"
 SIGN_TOOL="D:/DevEco Studio/sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar"
 CERT="./certification"
 ALIAS="${KEY_ALIAS:-your_key_alias}"
-NAME="HermeeAgent-1.0.1-1000001"
+# 版本号唯一来源 AppScope/app.json5（每修一次 bug 升 versionCode/versionName，这里自动跟着走）
+VNAME=$(grep -o '"versionName": "[^"]*"' AppScope/app.json5 | sed 's/.*: "//; s/"//')
+VCODE=$(grep -o '"versionCode": [0-9]*' AppScope/app.json5 | sed 's/.*: //')
+VER="$VNAME-$VCODE"
+NAME="HermeeAgent-$VER"
 : "${KEY_PWD:?need KEY_PWD}"; : "${STORE_PWD:?need STORE_PWD}"
 
 "D:/DevEco Studio/tools/hvigor/bin/hvigorw.bat" clean assembleHap assembleApp \
@@ -37,7 +41,7 @@ PY
 rm -f dist/_pre.app
 
 cp "entry/build/default/outputs/default/entry-default-signed.hap" "dist/$NAME.hap"
-mkdir -p dist/upload && cp "dist/$NAME.app" "dist/upload/HermeeAgent-1.0.1-1000001.app"
+mkdir -p dist/upload && cp "dist/$NAME.app" "dist/upload/$NAME.app"
 
 for f in "./dist/$NAME.hap" "./dist/$NAME.app"; do
   "$J" -jar "$SIGN_TOOL" verify-app -inFile "$f" -outCertChain "$TMPDIR/v.cer" -outProfile "$TMPDIR/v.p7b" | grep -E "Verify success|verify-app"
