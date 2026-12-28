@@ -22,7 +22,7 @@ interface Section {
 const PRIVACY: Array<Section> = [
   {
     h: '一、我们是谁',
-    body: 'Hermee（以下称「本应用」）是 Hermes Agent 的第三方鸿蒙客户端，由' + LEGAL_ENTITY + '开发并提供。本应用不是模型服务提供者，不运营任何中转服务器：你需要在首次使用时填写你自己（或你所在组织）部署的 Hermes 网关地址，并用自己的账号登录。'
+    body: '鹤觅 Hermee（以下称「本应用」）是 Hermes Agent 的第三方鸿蒙客户端，由' + LEGAL_ENTITY + '开发并提供。本应用不是模型服务提供者，不运营任何中转服务器：你需要在首次使用时填写你自己（或你所在组织）部署的 Hermes 网关地址，并用自己的账号登录。'
   },
   {
     h: '二、我们收集哪些信息，为什么收集',
@@ -92,7 +92,7 @@ const AGREEMENT: Array<Section> = [
 const LICENSE_DOC: Array<Section> = [
   {
     h: '开源许可证',
-    body: 'Hermee 以 Apache License 2.0 开源发布。你可以免费使用、复制、修改、分发本软件（包括商业用途），但须遵守许可证条款：保留版权与许可证声明；在修改过的文件中注明改动；如原项目附带 NOTICE 文件，需保留其中的声明；不得使用项目名称或商标暗示背书。\n\n许可证全文：https://www.apache.org/licenses/LICENSE-2.0\n\nCopyright (c) 2026 PeninsulaWhispering'
+    body: '鹤觅 Hermee 以 Apache License 2.0 开源发布。你可以免费使用、复制、修改、分发本软件（包括商业用途），但须遵守许可证条款：保留版权与许可证声明；在修改过的文件中注明改动；如原项目附带 NOTICE 文件，需保留其中的声明；不得使用项目名称或商标暗示背书。\n\n许可证全文：https://www.apache.org/licenses/LICENSE-2.0\n\nCopyright (c) 2026 PeninsulaWhispering'
   },
   {
     h: '第三方组件与商标',

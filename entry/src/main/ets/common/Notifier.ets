@@ -198,5 +198,5 @@ export async function notifyKind(kind: string, sessionId: string, body: string):
 
 /** M155：测试通知（通知设置页用）——不受前台/开关影响，只要求已授权 */
 export async function notifyTest(): Promise<void> {
-  await notifyTurnEvent('', 'Hermee 通知测试', '通知已正常送达，点此可回到应用', true);
+  await notifyTurnEvent('', '鹤觅 Hermee 通知测试', '通知已正常送达，点此可回到应用', true);
 }

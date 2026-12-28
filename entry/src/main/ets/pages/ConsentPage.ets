@@ -98,7 +98,7 @@ struct ConsentPage {
 
       Scroll() {
         Column() {
-          Text('欢迎使用Hermee')
+          Text('欢迎使用鹤觅 Hermee')
             .fontSize(17 * this.fontScale)
             .fontWeight(FontWeight.Bold)
             .fontColor(AppTheme.textMain())

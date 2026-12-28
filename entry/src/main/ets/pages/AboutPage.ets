@@ -207,7 +207,7 @@ struct AboutPage {
               .alignItems(VerticalAlign.Center)
               .width('100%')
 
-              Text('Hermee 是 Hermes Agent 的第三方鸿蒙客户端：在手机上连接你自己的 Hermes 网关，随时随地继续与 AI 助手对话。')
+              Text('鹤觅 Hermee 是 Hermes Agent 的第三方鸿蒙客户端：在手机上连接你自己的 Hermes 网关，随时随地继续与 AI 助手对话。')
                 .fontSize(12.5 * this.fontScale)
                 .fontColor(this.cSub())
                 .lineHeight(19)

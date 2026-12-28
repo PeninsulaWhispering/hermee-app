@@ -69,16 +69,14 @@ def phone(raw_path, inner_w, radius=46, bezel=14):
     bd.rounded_rectangle([2 * S, 2 * S, ow - 2 * S, oh - 2 * S], radius=ro - 2 * S,
                          outline=(80, 84, 92, 255), width=S + 1)
     body.alpha_composite(screen, (bz, bz))
-    # 华为标志性的顶部三挖孔（居中并排三颗，还原真机观感）
-    hr = max(4 * S, round(iw * 0.0135))
-    hy = bz + round(P(10) + hr)
-    hx0 = bz + iw // 2
-    hgap = round(hr * 2.7)
-    hd = ImageDraw.Draw(body)
+    # 华为标志性的顶部三挖孔：与状态栏同高、居中并排三颗，柔和灰阶镜片 + 左上斜向反光（无硬描边，参照真机截图）
+    hr = max(5 * S, round(iw * 0.0158))
+    hy = bz + round(iw * 0.0705)
+    hgap = round(hr * 4.7)
+    sp = hole_sprite(hr)
     for k in (-1, 0, 1):
-        hx = hx0 + k * hgap
-        hd.ellipse([hx - hr, hy - hr, hx + hr, hy + hr], fill=(4, 5, 8, 255),
-                   outline=(46, 50, 58, 255), width=max(1, S // 2))
+        hx = bz + iw // 2 + k * hgap
+        body.alpha_composite(sp, (hx - sp.width // 2, hy - sp.height // 2))
     # 阴影
     pad = P(60)
     shd = Image.new('RGBA', (ow + pad * 2, oh + pad * 2), (0, 0, 0, 0))
@@ -86,6 +84,39 @@ def phone(raw_path, inner_w, radius=46, bezel=14):
                                           fill=(18, 28, 42, 110))
     shd = shd.filter(ImageFilter.GaussianBlur(P(26)))
     return body, shd
+
+
+def hole_sprite(radius):
+    """华为真机观感的三挖孔镜头（按参考图）：镜片为深灰渐变（不是纯黑死圈），左上有一道斜向柔和反光，
+    边缘靠阴影软化，无彩色描边。按 4 倍超采样绘制再缩回，得到平滑边缘。"""
+    ss = 4
+    R = radius * ss
+    pad = 5 * ss
+    size = (R + pad) * 2
+    cx = cy = size // 2
+    img = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    # 外沿阴影（镜圈边缘略压暗，让圆和屏幕交界变柔和）
+    d.ellipse([cx - R - 2 * ss, cy - R - 2 * ss, cx + R + 2 * ss, cy + R + 2 * ss], fill=(0, 0, 0, 110))
+    # 镜片基底：内亮外暗的灰阶层次
+    for k, col in [(1.0, (34, 35, 39)), (0.88, (30, 31, 35)), (0.70, (26, 27, 31)),
+                   (0.50, (22, 23, 26)), (0.32, (18, 19, 21))]:
+        rr = max(1, round(R * k))
+        d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=col + (255,))
+    # 左上斜向反光：一条细长光斑 + 一个小亮点
+    lay = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(lay)
+    hx, hy = cx - round(R * 0.30), cy - round(R * 0.30)
+    ld.ellipse([hx - round(R * 0.26), hy - round(R * 0.09), hx + round(R * 0.26), hy + round(R * 0.09)],
+               fill=(158, 166, 182, 78))
+    hx2, hy2 = cx - round(R * 0.44), cy - round(R * 0.06)
+    ld.ellipse([hx2 - round(R * 0.09), hy2 - round(R * 0.09), hx2 + round(R * 0.09), hy2 + round(R * 0.09)],
+               fill=(205, 214, 228, 95))
+    lay = lay.filter(ImageFilter.GaussianBlur(max(1, round(R * 0.10))))
+    mask = Image.new('L', (size, size), 0)
+    ImageDraw.Draw(mask).ellipse([cx - R + ss, cy - R + ss, cx + R - ss, cy + R - ss], fill=255)
+    img = Image.composite(Image.alpha_composite(img, lay), img, mask)
+    return img.resize((size // ss, size // ss), Image.LANCZOS)
 
 
 def place_phone(canvas, raw_path, cx, cy, inner_w, angle=0.0):
