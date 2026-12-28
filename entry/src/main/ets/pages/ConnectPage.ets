@@ -18,6 +18,8 @@ interface SavedConn {
   server: string;
   username: string;
   password: string;
+  /** M194：别名（空串 = 未起名，界面回落到 账号 @ 地址） */
+  name: string;
 }
 
 @Entry
@@ -55,6 +57,9 @@ struct ConnectPage {
 
   // M68：收藏的连接信息列表
   @State saved: Array<SavedConn> = [];
+  // M194：收藏别名重命名弹窗（renameIdx = 正在改第几条，-1 关闭）
+  @State renameIdx: number = -1;
+  @State renameText: string = '';
   private ctx: common.Context | null = null;
 
   async aboutToAppear(): Promise<void> {
@@ -374,14 +379,16 @@ struct ConnectPage {
                       .fontSize(16)
                       .fontColor('#F5B800')
                     Column({ space: 2 }) {
-                      Text(c.username + ' @ ' + c.server)
+                      Text(c.name.length > 0 ? c.name : (c.username + ' @ ' + c.server))
                         .fontSize(14)
                         .fontColor(AppTheme.textMain())
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      Text('点击直接连接')
+                      Text(c.name.length > 0 ? (c.username + ' @ ' + c.server) : '点击直接连接')
                         .fontSize(11)
                         .fontColor(AppTheme.textSub())
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
                     }
                     .alignItems(HorizontalAlign.Start)
                     .layoutWeight(1)
@@ -401,11 +408,11 @@ struct ConnectPage {
                 .swipeAction({
                   end: {
                     builder: (): void => {
-                      this.savedDelBtn(idx);
+                      this.savedSwipeBtns(idx);
                     }
                   } as SwipeActionItem
                 } as SwipeActionOptions)
-              }, (c: SavedConn, idx: number) => c.server + '|' + c.username + '|' + idx)
+              }, (c: SavedConn, idx: number) => c.server + '|' + c.username + '|' + idx + '|' + c.name)
             }
             .width('100%')
             .height(this.saved.length * 60 + (this.saved.length > 0 ? this.saved.length - 1 : 0) * 8)
@@ -449,6 +456,73 @@ struct ConnectPage {
       .alignItems(HorizontalAlign.Center)
       .hitTestBehavior(HitTestMode.Transparent)
     }
+
+    // M194：收藏别名重命名弹窗
+    if (this.renameIdx >= 0) {
+      Column() {
+        Column({ space: 10 }) {
+          Text('重命名地址')
+            .fontSize(17)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(AppTheme.textMain())
+          Text('起个好认的别名，例如「家里 NAS」')
+            .fontSize(12)
+            .fontColor(AppTheme.textSub())
+          TextInput({ text: this.renameText, placeholder: '别名（留空则恢复显示账号 @ 地址）' })
+            .fontSize(15)
+            .fontColor(AppTheme.textMain())
+            .placeholderColor(AppTheme.textSub())
+            .caretColor(AppTheme.accent())
+            .backgroundColor(AppTheme.inputBg())
+            .borderRadius(12)
+            .border({ width: 1, color: AppTheme.cardBorder() })
+            .height(42)
+            .onChange((v: string) => {
+              this.renameText = v;
+            })
+          Row({ space: 10 }) {
+            Button('取消')
+              .fontSize(15)
+              .fontColor(this.dark ? '#D1D5DB' : '#374151')
+              .backgroundColor(this.dark ? '#2A3142' : '#EEF0F3')
+              .layoutWeight(1)
+              .height(42)
+              .borderRadius(21)
+              .onClick(() => {
+                this.renameIdx = -1;
+              })
+            Button('保存')
+              .fontSize(15)
+              .fontColor(AppTheme.onAccent())
+              .backgroundColor(AppTheme.accent())
+              .layoutWeight(1)
+              .height(42)
+              .borderRadius(21)
+              .onClick(() => {
+                this.applyRename();
+              })
+          }
+          .width('100%')
+          .margin({ top: 4 })
+        }
+        .padding(20)
+        .width('84%')
+        .constraintSize({ maxWidth: 420 })
+        .borderRadius(18)
+        .backgroundColor(AppTheme.cardBg())
+        .border({ width: 1, color: AppTheme.cardBorder() })
+        .shadow({ radius: 16, color: this.dark ? '#00000066' : '#00000026', offsetY: 4 })
+        .onClick(() => {
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(this.dark ? '#88000000' : '#66000000')
+      .onClick(() => {
+        this.renameIdx = -1;
+      })
+    }
     }
     .width('100%')
     .height('100%')
@@ -474,6 +548,34 @@ struct ConnectPage {
       AppStorage.SetOrCreate('hermes.connVersion', this.statusVersion);
       AppStorage.SetOrCreate('hermes.connRunning', this.gatewayRunning);
     }
+  }
+
+  // M194：已收藏条目左滑露出两枚按钮——「重命名」（蓝）+「删除」（红，与对话列表同款）
+  @Builder
+  savedSwipeBtns(idx: number) {
+    Row({ space: 6 }) {
+      Column() {
+        SymbolGlyph($r('sys.symbol.square_and_pencil'))
+          .fontSize(16)
+          .fontColor(['#FFFFFF'])
+        Text('重命名')
+          .fontSize(11)
+          .fontColor('#FFFFFF')
+          .margin({ top: 3 })
+      }
+      .justifyContent(FlexAlign.Center)
+      .width(60)
+      .height(60)
+      .borderRadius(18)
+      .backgroundColor(AppTheme.accent())
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .onClick(() => {
+        this.openRename(idx);
+      })
+      this.savedDelBtn(idx);
+    }
+    .height('100%')
+    .alignItems(VerticalAlign.Center)
   }
 
   // M70/M71：已收藏条目左滑露出的删除按钮——与对话列表的删除按钮同款（60×60 圆角 14、#DC2626、trash 图标 16 + 11 号「删除」）
@@ -564,8 +666,9 @@ struct ConnectPage {
           const srv = typeof o['server'] === 'string' ? o['server'] as string : '';
           const usr = typeof o['username'] === 'string' ? o['username'] as string : '';
           const pwd = typeof o['password'] === 'string' ? o['password'] as string : '';
+          const nm = typeof o['name'] === 'string' ? o['name'] as string : '';
           if (srv.length > 0 && usr.length > 0) {
-            out.push({ server: srv, username: usr, password: pwd } as SavedConn);
+            out.push({ server: srv, username: usr, password: pwd, name: nm } as SavedConn);
           }
         }
       }
@@ -594,7 +697,14 @@ struct ConnectPage {
       return;
     }
     const next: Array<SavedConn> = [];
-    next.push({ server: server, username: user, password: this.password } as SavedConn);
+    // M194：重复收藏同一连接时保留原别名
+    let keepName = '';
+    for (const old of this.saved) {
+      if (old.server === server && old.username === user) {
+        keepName = old.name;
+      }
+    }
+    next.push({ server: server, username: user, password: this.password, name: keepName } as SavedConn);
     for (const c of this.saved) {
       if (c.server === server && c.username === user) {
         continue;
@@ -607,6 +717,39 @@ struct ConnectPage {
     this.saved = next;
     this.persistSaved();
     promptAction.showToast({ message: '已收藏', duration: 1500 });
+  }
+
+  /** M194：打开别名重命名弹窗（预填当前别名） */
+  private openRename(idx: number): void {
+    if (idx < 0 || idx >= this.saved.length) {
+      return;
+    }
+    const cur = this.saved[idx];
+    this.renameText = cur.name.length > 0 ? cur.name : '';
+    this.renameIdx = idx;
+  }
+
+  /** M194：确认别名——空串表示清除别名，回落显示 账号 @ 地址 */
+  private applyRename(): void {
+    const idx = this.renameIdx;
+    if (idx < 0 || idx >= this.saved.length) {
+      this.renameIdx = -1;
+      return;
+    }
+    const next: Array<SavedConn> = [];
+    for (let i = 0; i < this.saved.length; i++) {
+      const it = this.saved[i];
+      if (i === idx) {
+        next.push({ server: it.server, username: it.username, password: it.password, name: this.renameText.trim() } as SavedConn);
+      } else {
+        next.push(it);
+      }
+    }
+    this.saved = next;
+    this.persistSaved();
+    this.renameIdx = -1;
+    this.renameText = '';
+    promptAction.showToast({ message: '别名已保存', duration: 1500 });
   }
 
   private removeSaved(idx: number): void {

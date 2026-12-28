@@ -317,12 +317,17 @@ struct ChatPage {
 
   /** M8批3：切回前台 liveness 检查（息屏/切走后 NAT 可能已掐死 socket） */
   async onPageShow(): Promise<void> {
+    this.pageVisible = true;
     // 批D：设置页改了外观/字号 → 切回即时生效
     try {
       await this.refreshTheme();
       this.refreshBubbleGroups();
     } catch (e) {
       // 主题刷新失败不阻塞
+    }
+    // M194：回到对话页且当前没在生成 → 把已读水位推到最新（离开这段时间里看到的都算已读）
+    if (!this.running) {
+      this.markSeenNow();
     }
     const g = getGateway();
     if (g === null || this.sessionId.length === 0) {
@@ -767,8 +772,31 @@ struct ChatPage {
       }
       this.lastSequence = rep.lastSequence;
       this.replayEpoch = rep.replayEpoch;
+      // M195：网关重启 / WS 重连后服务端订阅是按连接存的，这条新连接还没有本会话订阅——
+      // 不补一次 session.resume，用户下一次发送会被拒 permission_denied(resume required)（12-28 早上的报错）
+      await this.ensureSubscribed(g);
     } catch (e) {
       await this.resumeSession();
+    }
+  }
+
+  /** M195：给当前连接补上本会话订阅（session.resume 带 session_id 即 attach） */
+  private async ensureSubscribed(g: Gateway): Promise<void> {
+    try {
+      const rp: Record<string, Object> = {};
+      rp['session_id'] = this.sessionId;
+      const snap = await g.call('session.resume', rp, g.longTimeout());
+      if (typeof snap['last_sequence'] === 'number' && (snap['last_sequence'] as number) > this.lastSequence) {
+        this.lastSequence = snap['last_sequence'] as number;
+      }
+      if (typeof snap['replay_epoch'] === 'string' && (snap['replay_epoch'] as string).length > 0) {
+        this.replayEpoch = snap['replay_epoch'] as string;
+      }
+      if (typeof snap['execution_generation'] === 'number' && (snap['execution_generation'] as number) > this.generation) {
+        this.generation = snap['execution_generation'] as number;
+      }
+    } catch (e) {
+      // 补订阅失败：发送时还会兜底重试一次
     }
   }
 
@@ -1734,6 +1762,8 @@ struct ChatPage {
   private lastEvtAt: number = 0;
   private runWatchTimer: number = -1;
   private runWatchMiss: number = 0;
+  /** M194：本页是否在前台（后台回合结束不算已读，否则未读角标永远 0） */
+  private pageVisible: boolean = false;
 
   private startRunWatch(): void {
     if (this.runWatchTimer >= 0) {
@@ -1751,7 +1781,13 @@ struct ChatPage {
       }
       const live = await this.queryRunningLive();
       if (live === undefined) {
-        return;   // 查询失败不判定
+        // M194：断网/网关不可达时查询一直失败——原来直接 return，running 永远卡在 true（呼吸灯一直闪）。
+        // 连续 3 次（约 6s）查不到就按「已停止」收态；重连后 rebuildAfterReconnect 会按 resume 快照校准回来。
+        this.runWatchMiss++;
+        if (this.runWatchMiss >= 3) {
+          this.running = false;
+        }
+        return;
       }
       if (live) {
         this.runWatchMiss = 0;
@@ -1808,12 +1844,17 @@ struct ChatPage {
       this.startRunWatch();
     } else {
       this.stopRunWatch();
-      this.markSeenNow();
+      // M194：只有本页在前台才把水位刷到最新——后台/别的页面里回合结束不能算「已读」，
+      // 否则对话列表的未读角标永远是 0（页面还在路由栈里，onRunningChange 照样触发）
+      if (this.pageVisible) {
+        this.markSeenNow();
+      }
     }
   }
 
   /** M169：离开会话页时不再持有后台保活任务（避免回合状态残留把长时任务挂死） */
   aboutToDisappear(): void {
+    this.pageVisible = false;
     setBgTurnActive(false);
   }
 
@@ -2547,6 +2588,7 @@ struct ChatPage {
 
   onPageHide(): void {
     // M57：离开会话页前再刷一次已读水位（中途离开时，已看到的消息不应算未读）
+    this.pageVisible = false;
     this.markSeenNow();
     // 页面隐藏释放引擎，避免泄漏
     if (this.voiceListening) {
@@ -2784,7 +2826,19 @@ struct ChatPage {
     p['queued'] = this.running;
     this.ownSubmitAtMs = Date.now();
     try {
-      const subOut = await g.call('prompt.submit', p, g.longTimeout());
+      let subOut: Record<string, Object>;
+      try {
+        subOut = await g.call('prompt.submit', p, g.longTimeout());
+      } catch (e0) {
+        const m0 = (e0 as Error).message;
+        // M195：服务端说「还没 resume（没订阅）」→ 补订阅后重发一次（submission_id 不变，服务端按它去重）
+        if (m0.indexOf('resume required') >= 0 || m0.indexOf('subscription') >= 0 || m0.indexOf('permission_denied') >= 0) {
+          await this.ensureSubscribed(g);
+          subOut = await g.call('prompt.submit', p, g.longTimeout());
+        } else {
+          throw e0 as Error;
+        }
+      }
       // M163d：回执带本轮 execution_generation（排队中可能为 null），立刻记下，停止按钮才能匹配最新一代
       const subGen = subOut['execution_generation'];
       if (typeof subGen === 'number' && (subGen as number) > this.generation) {
@@ -3540,19 +3594,21 @@ struct ChatPage {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
             Row({ space: 6 }) {
               // M137：模型名+箭头单独成可点区域（原来挂在整列 Column 上，会把档位/审批 chip 的点击一起吃掉）
+              // M194：模型名限宽（原来只 flexShrink，长模型名会把右侧「思考深度 / 审批」挤出栏、压到搜索球上）
               Row({ space: 4 }) {
                 Text(this.modelLabel.length > 0 ? this.modelLabel : '模型未设置')
                   .fontSize(11.5 * this.fontScale)
                   .fontColor(this.cSub())
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .flexShrink(1)
+                  .constraintSize({ maxWidth: 124 * this.fontScale })
                 SymbolGlyph($r('sys.symbol.chevron_down'))
                   .fontSize(9)
                   .fontColor([this.cSub()])
               }
               .alignItems(VerticalAlign.Center)
               .padding({ left: 2, right: 2, top: 2, bottom: 2 })
+              .constraintSize({ maxWidth: 142 * this.fontScale })
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
               .onClick(() => {
                 this.openModelPicker();
@@ -3991,15 +4047,7 @@ struct ChatPage {
           .margin({ bottom: 6 })
         }
 
-        // 上架合规：AI 生成内容显式标识（对话页底部常驻提示，供审核「显式标识截图」取证）
-        Text('以上对话内容由 AI 生成，仅供参考')
-          .fontSize(10.5)
-          .fontColor(this.cSub())
-          .opacity(0.8)
-          .width('100%')
-          .textAlign(TextAlign.Center)
-          .padding({ top: 2, bottom: 2 })
-
+        // 上架合规：AI 生成内容显式标识已挪到输入条下方（M194，见 build 末尾），此处不再占位
         // 输入条
         // 实时转写（识别中，显示在输入条上方；M27 按住说话已有浮层，不再重复显示这行）
         if (this.voiceListening && !this.holdVoice) {
@@ -4273,8 +4321,22 @@ struct ChatPage {
         }
         .width('100%')
         .constraintSize({ maxWidth: 640 })
-        .padding({ left: 10, right: 10, bottom: this.kbOpen() ? 6 : (8 + this.navInset()), top: 6 })
+        .padding({ left: 10, right: 10, bottom: this.kbOpen() ? 6 : 4, top: 6 })
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+        // M194：上架合规的 AI 生成显式标识——原来贴在输入条上方、盖住最后一条消息；
+        // 挪到输入条下方、系统手势条上方的空档（键盘弹出时手势条不可见，这一段收起不占位）
+        if (!this.kbOpen()) {
+          Text('以上对话内容由 AI 生成，仅供参考')
+            .fontSize(10)
+            .fontColor(this.cSub())
+            .opacity(0.75)
+            .width('100%')
+            .textAlign(TextAlign.Center)
+            .padding({ top: 2, bottom: this.navInset() + 2 })
+            .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+            .hitTestBehavior(HitTestMode.None)
+            .constraintSize({ maxWidth: 640 })
+        }
       }
       .width('100%')
       .height('100%')

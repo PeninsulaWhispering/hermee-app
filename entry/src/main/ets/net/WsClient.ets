@@ -87,9 +87,12 @@ export class WsClient {
     this.startKeepalive();
   }
 
-  /** M8批3：空闲期每 20s 发轻量保活（契约无 client.activity，服务端按 method-not-found 回错误帧——
-   *  任何带 id 的响应（成功或错误）都证明 socket 双向存活）；连续 2 次失败(5s 超时/发送失败)→ 强制关闭进重连。
-   *  活跃（15s 内有收到帧）时跳过本轮保活。 */
+  /** M8批3：空闲期每 20s 发轻量保活——任何带 id 的响应（成功或错误）都证明 socket 双向存活；
+   *  连续 2 次失败(5s 超时/发送失败)→ 强制关闭进重连。活跃（15s 内有收到帧）时跳过本轮保活。
+   *  M196：原来发的是 `client.activity {}`——网关现在真实现了这个方法，空参缺 sessions 被拒
+   *  （invalid_params：sessions 必须是 ≤16 个 id 的数组），每 60s 在网关日志刷一条 WARNING。
+   *  client.activity 是「用户正在看哪个会话」的在线状态上报，带着 can_alert/away 语义，拿来当心跳会污染
+   *  通知判定；心跳改发只读且最小化的 `session.list {limit:1}`（scope 默认 live，返回至多 1 条），无副作用。 */
   private startKeepalive(): void {
     this.stopKeepalive();
     const tick = (): void => {
@@ -117,10 +120,12 @@ export class WsClient {
           }
           tick();
         };
-        // 真机教训（18:21 hilog）：NAS 对 client.activity 回 JSON-RPC error 4001 —— error 回包
-        // 同样证明 socket 双向存活；只有超时（5s 内无任何帧）才判死。否则活着也误判死、白白重连。
+        // 真机教训（18:21 hilog）：服务端回 JSON-RPC error —— error 回包同样证明 socket 双向存活；
+        // 只有超时（5s 内无任何帧）才判死。否则活着也误判死、白白重连。
         const sentAtMs: number = Date.now();
-        this.call('client.activity', {} as Record<string, Object>, 5000).then(ok)
+        const kp: Record<string, Object> = {};
+        kp['limit'] = 1;
+        this.call('session.list', kp, 5000).then(ok)
           .catch((e: ApiError) => {
             if (this.lastRecvMs >= sentAtMs) {
               ok(); // 期间收到过任何帧（含本请求的 error 回包）→ 连接活着

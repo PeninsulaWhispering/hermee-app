@@ -1617,7 +1617,9 @@ struct SessionsPage {
   /** 打开会话：未读清零落盘 → 进 ChatPage */
   private async openSession(s: SessionInfo): Promise<void> {
     if (this.ctx !== null) {
-      await setSeenCount(this.ctx, s.sessionId, s.messageCount);
+      // M194：水位写「最大行 id」而不是 message_count——原来写小整数会让下一次未读计算掉进旧值迁移分支，
+      // 每次打开会话都把未读水位打回原形、本次/下次都不报未读
+      this.markSeenByPage(s.sessionId);
       const nextU: Record<string, number> = {} as Record<string, number>;
       for (const k of Object.keys(this.unread)) {
         nextU[k] = this.unread[k];
@@ -1629,6 +1631,27 @@ struct SessionsPage {
       url: 'pages/ChatPage',
       params: { sessionId: s.sessionId, title: s.title } as ChatParams
     });
+  }
+
+  /** M194：把某会话的已读水位刷成「最新一页的最大行 id」（与 ChatPage.markSeenNow 同口径） */
+  private async markSeenByPage(sessionId: string): Promise<void> {
+    if (this.ctx === null || this.client === null || sessionId.length === 0) {
+      return;
+    }
+    try {
+      const pg = await this.client.messagesPage(sessionId, 20, '');
+      let maxId = 0;
+      for (const r of pg.rows) {
+        if (r.id !== undefined && r.id > maxId) {
+          maxId = r.id;
+        }
+      }
+      if (maxId > 0) {
+        await setSeenCount(this.ctx, sessionId, maxId);
+      }
+    } catch (e) {
+      // 拉取失败：交给 ChatPage 打开后的 markSeenNow 再校准
+    }
   }
 
   // ── M7批C 第 7 项：展示行组装（搜索平铺 / 近期+文件夹） ──
@@ -2048,10 +2071,31 @@ struct SessionsPage {
         this.unreadAt = nowMs;
         const seen = await getSeenCounts(this.ctx);
         const nextU: Record<string, number> = {} as Record<string, number>;
+        // M194：水位键换成 seen.watermarks 后（以及全新会话），先落一条「当前最大行 id」当基线，本次不算未读；
+        // 单轮最多补 12 个，避免一次给所有历史会话各拉一页消息
+        let seedLeft = 12;
         for (const s of this.sessions) {
           const was = seen[s.sessionId];
           // M18：从未在本 App 打开过的对话不报未读（否则历史会话全带 +N）
           if (was === undefined) {
+            if (this.client !== null && seedLeft > 0) {
+              seedLeft--;
+              try {
+                const pg0 = await this.client.messagesPage(s.sessionId, 20, '');
+                let mx = 0;
+                for (const rr0 of pg0.rows) {
+                  if (rr0.id !== undefined && rr0.id > mx) {
+                    mx = rr0.id;
+                  }
+                }
+                if (mx > 0) {
+                  await setSeenCount(this.ctx, s.sessionId, mx);
+                  this.unreadMc[s.sessionId] = s.messageCount;
+                }
+              } catch (e) {
+                // 补基线失败：下一轮再补
+              }
+            }
             continue;
           }
           if (this.client === null) {
@@ -2075,13 +2119,8 @@ struct SessionsPage {
               }
             }
             this.unreadMc[s.sessionId] = s.messageCount;
-            if (was < 1000000) {
-              // 旧版水位（message_count，几千的量级）→ 迁移为当前最大行 id，本次不算未读
-              if (maxId > 0) {
-                await setSeenCount(this.ctx, s.sessionId, maxId);
-              }
-              continue;
-            }
+            // M194：去掉「was < 1e6 当旧版 message_count 迁移」的分支——行 id 在小库里也就几万（<1e6），
+            // 每次都被当成旧值静默改写水位、永远不算未读。水位键已换 seen.watermarks，一律按行 id 比。
             if (maxId <= was) {
               continue;
             }

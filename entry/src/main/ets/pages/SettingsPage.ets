@@ -5,11 +5,8 @@ import { VisualFx } from '../common/VisualFx';
 import promptAction from '@ohos.promptAction';
 import {
   getNotifyEnabled, getNotifyKindEnabled,
-  getServer, getUsername, clearSession, getCookie
+  getServer, getUsername, getCookie
 } from '../common/Prefs';
-import { resetGateway, clearCachedSessions } from '../store/AppSession';
-import { AuthManager } from '../net/AuthManager';
-import { setBgTurnActive } from '../common/BgTask';
 import { ApiClient } from '../net/HttpClient';
 import Want from '@ohos.app.ability.Want';
 import {
@@ -29,8 +26,6 @@ struct SettingsPage {
   @State notifyComplete: boolean = true;
   @State notifyApproval: boolean = true;
   @State notifyClarify: boolean = true;
-  // M159：退出登录二次确认
-  @State confirmLogout: boolean = false;
   // M162：已退出登录（无 cookie）→ 连接卡显示「已断开连接，请登录」，需登录的模块禁用
   @State loggedOut: boolean = false;
   // M94：首帧就用 AppTheme 已解析的深浅色（原来固定 false，深色模式下切页首帧是浅色 → 闪烁）
@@ -141,25 +136,6 @@ struct SettingsPage {
     return '已开启 · ' + parts.join(' / ');
   }
 
-
-  /** 退出登录：清本地会话 → 回登录页（从对话列表顶栏移到设置页，顶栏只留标题与主操作） */
-  private async logout(): Promise<void> {
-    // M160：真正的登出——先锁住自动重登并清内存 cookie（否则 AuthManager 仍持有旧 cookie / 可自动重登），
-    // 再断网关、清落盘 cookie（保留账号密码免重输）、把连接状态灯置灰
-    AuthManager.logout();
-    resetGateway();
-    if (this.ctx !== null) {
-      await clearSession(this.ctx);
-    }
-    clearCachedSessions();
-    try {
-      setBgTurnActive(false);
-    } catch (e) {
-      // 长时任务释放失败不阻塞
-    }
-    AppStorage.SetOrCreate('hermes.linkState', 'off');
-    await router.replaceUrl({ url: 'pages/ConnectPage' });
-  }
 
 
 
@@ -357,57 +333,33 @@ struct SettingsPage {
           .width('100%')
           .margin({ bottom: 16 })
 
-          // 连接卡片：服务器 / 账号 / 退出登录；已退出时显示「已断开连接，请登录」+ 去登录
-          Column({ space: 10 }) {
-            Text('连接').fontSize(15 * this.fontScale).fontWeight(FontWeight.Bold)
-              .fontColor(this.cMain()).width('100%')
-            if (this.loggedOut) {
-              Row() {
-                Text('状态').fontSize(14 * this.fontScale).fontColor(this.cLabel()).layoutWeight(1)
-                Text('已断开连接，请登录')
-                  .fontSize(14 * this.fontScale)
-                  .fontColor('#FF9F0A')
+          // M194：连接入口（二级页：服务器 / 账号 / 退出登录）——原来整卡摊在这里，退出登录按钮容易误触
+          Column() {
+            Row() {
+              Column() {
+                Text('连接').fontSize(15 * this.fontScale).fontWeight(FontWeight.Bold).fontColor(this.cMain())
+                Text(this.loggedOut ? '已断开连接，请登录'
+                  : (this.serverLabel.length > 0 ? this.serverLabel : '服务器、账号、退出登录'))
+                  .fontSize(11.5 * this.fontScale)
+                  .fontColor(this.loggedOut ? '#FF9F0A' : this.cSub())
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .margin({ top: 2 })
               }
-              .width('100%')
-              Button('去登录')
-                .width('100%')
-                .height(42)
-                .fontSize(15 * this.fontScale)
-                .fontColor('#FFFFFF')
-                .backgroundColor(this.cAccent())
-                .borderRadius(21)
-                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-                .onClick(() => {
-                  router.replaceUrl({ url: 'pages/ConnectPage', params: { manual: true } });
-                })
-            } else {
-              Row() {
-                Text('服务器').fontSize(14 * this.fontScale).fontColor(this.cLabel()).layoutWeight(1)
-                Text(this.serverLabel.length > 0 ? this.serverLabel : '未设置')
-                  .fontSize(14 * this.fontScale).fontColor(this.cSub())
-                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-              .width('100%')
-              Row() {
-                Text('账号').fontSize(14 * this.fontScale).fontColor(this.cLabel()).layoutWeight(1)
-                Text(this.account.length > 0 ? this.account : '—')
-                  .fontSize(14 * this.fontScale).fontColor(this.cSub())
-              }
-              .width('100%')
-              Button('退出登录')
-                .width('100%')
-                .height(42)
-                .fontSize(15 * this.fontScale)
-                .fontColor('#DC2626')
-                .backgroundColor(this.dark ? '#2A1F24' : '#FDECEC')
-                .borderRadius(21)
-                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-                .onClick(() => {
-                  this.confirmLogout = true;
-                })
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              SymbolGlyph($r('sys.symbol.chevron_right'))
+                .fontSize(16)
+                .fontColor([this.cSub()])
             }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
           }
           .alignItems(HorizontalAlign.Start)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+          .onClick(() => {
+            router.pushUrl({ url: 'pages/ConnectionPage' });
+          })
           .padding(16)
           .borderRadius(18)
           .backgroundColor(this.cCard())
@@ -420,7 +372,7 @@ struct SettingsPage {
             Row() {
               Column() {
                 Text('关于').fontSize(15 * this.fontScale).fontWeight(FontWeight.Bold).fontColor(this.cMain())
-                Text('版本、协议与隐私、备案信息')
+                Text('版本、服务器信息、协议与隐私')
                   .fontSize(11.5 * this.fontScale)
                   .fontColor(this.cSub())
                   .margin({ top: 2 })
@@ -471,61 +423,6 @@ struct SettingsPage {
     .hitTestBehavior(HitTestMode.Transparent)
 
 
-      if (this.confirmLogout) {
-        Column() {
-          Column({ space: 8 }) {
-            Text('退出登录')
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.cMain())
-            Text('退出后需要重新输入账号登录，确定退出吗？')
-              .fontSize(14 * this.fontScale)
-              .fontColor(this.cSub())
-              .lineHeight(20)
-            Row({ space: 10 }) {
-              Button('取消')
-                .fontSize(15)
-                .fontColor(this.dark ? '#D1D5DB' : '#374151')
-                .backgroundColor(this.dark ? '#2A3142' : '#EEF0F3')
-                .layoutWeight(1)
-                .height(42)
-                .borderRadius(21)
-                .onClick(() => {
-                  this.confirmLogout = false;
-                })
-              Button('退出登录')
-                .fontSize(15)
-                .fontColor('#FFFFFF')
-                .backgroundColor('#DC2626')
-                .layoutWeight(1)
-                .height(42)
-                .borderRadius(21)
-                .onClick(() => {
-                  this.confirmLogout = false;
-                  this.logout();
-                })
-            }
-            .width('100%')
-            .margin({ top: 8 })
-          }
-          .padding(20)
-          .width('84%')
-          .constraintSize({ maxWidth: 420 })
-          .borderRadius(18)
-          .backgroundColor(this.cCard())
-          .border({ width: 1, color: this.cBorder() })
-          .shadow({ radius: 16, color: this.dark ? '#00000066' : '#00000026', offsetY: 4 })
-          .onClick(() => {
-          })
-        }
-        .width('100%')
-        .height('100%')
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(this.dark ? '#88000000' : '#66000000')
-        .onClick(() => {
-          this.confirmLogout = false;
-        })
-      }
     }
     .width('100%')
     .height('100%')

@@ -1,6 +1,6 @@
 import common from '@ohos.app.ability.common';
 import router from '@ohos.router';
-import { bundleManager, Want } from '@kit.AbilityKit';
+import { bundleManager } from '@kit.AbilityKit';
 import { AppTheme } from '../common/AppTheme';
 import { VisualFx } from '../common/VisualFx';
 import { getServer } from '../common/Prefs';
@@ -80,21 +80,6 @@ struct AboutPage {
   /** 打开协议/隐私正文页 */
   private openDoc(doc: string): void {
     router.pushUrl({ url: 'pages/LegalPage', params: { doc: doc } });
-  }
-
-  /** 打开工信部备案系统（上架要求：备案号可跳转查验） */
-  private openBeian(): void {
-    try {
-      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      const want: Want = {
-        action: 'ohos.want.action.viewData',
-        uri: 'https://beian.miit.gov.cn/'
-      };
-      ctx.startAbility(want).catch(() => {
-      });
-    } catch (e) {
-      // 忽略
-    }
   }
 
   /** 应用版本号（取自安装包，不再硬编码） */
@@ -297,28 +282,6 @@ struct AboutPage {
             .border({ width: 1, color: this.cBorder() })
             .width('100%')
             .margin({ bottom: 16 })
-
-            // 备案号（上架要求：App 显著位置展示并链接备案系统网址）
-            Column() {
-              Text('备案信息')
-                .fontSize(11.5 * this.fontScale)
-                .fontColor(this.cSub())
-                .width('100%')
-                .lineHeight(18)
-              Text('APP 备案号：未备案（开源侧载版）')
-                .fontSize(11.5 * this.fontScale)
-                .fontColor(this.cSub())
-                .width('100%')
-                .lineHeight(18)
-                .margin({ top: 2 })
-                .onClick(() => {
-                  this.openBeian();
-                })
-            }
-            .alignItems(HorizontalAlign.Start)
-            .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-            .width('100%')
-            .margin({ bottom: 12 })
 
             // 主要特性
             Column() {

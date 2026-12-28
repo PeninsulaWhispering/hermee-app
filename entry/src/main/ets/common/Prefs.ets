@@ -259,11 +259,13 @@ export async function getSidebarView(context: common.Context): Promise<string> {
 export async function setSidebarView(context: common.Context, v: string): Promise<void> {
   await put(context, 'sidebar.view', v);
 }
-// ── 未读标记（M7批C 第 3 项：每会话已见 message_count，JSON map 存 'seen.counts'）──
+// ── 未读标记（M194：一律存「已读到的最大行 id」，键改名 seen.watermarks，
+//    旧键 seen.counts 存的是 message_count（小整数），与行 id 没法区分，直接弃用）──
+const SEEN_KEY: string = 'seen.watermarks';
 
 export async function getSeenCounts(context: common.Context): Promise<Record<string, number>> {
   const p = await pref(context);
-  const raw = await p.get('seen.counts', '{}') as string;
+  const raw = await p.get(SEEN_KEY, '{}') as string;
   try {
     const o = JSON.parse(raw) as Object;
     return o as Record<string, number>;
@@ -274,7 +276,7 @@ export async function getSeenCounts(context: common.Context): Promise<Record<str
 
 export async function setSeenCount(context: common.Context, sessionId: string, count: number): Promise<void> {
   const p = await pref(context);
-  const raw = await p.get('seen.counts', '{}') as string;
+  const raw = await p.get(SEEN_KEY, '{}') as string;
   let map: Record<string, number> = {} as Record<string, number>;
   try {
     map = JSON.parse(raw) as Record<string, number>;
@@ -282,7 +284,7 @@ export async function setSeenCount(context: common.Context, sessionId: string, c
     map = {} as Record<string, number>;
   }
   map[sessionId] = count;
-  await put(context, 'seen.counts', JSON.stringify(map) as preferences.ValueType);
+  await put(context, SEEN_KEY, JSON.stringify(map) as preferences.ValueType);
 }
 
 // ── 批D：外观（system/light/dark）、字号（small/standard/large）、通知开关 ──

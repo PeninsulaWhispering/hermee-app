@@ -87,6 +87,31 @@ export function isPrivateHost(host: string): boolean {
 }
 
 /**
+ * M194：Tailscale / tailnet 地址判定（100.64.0.0/10、*.ts.net）。
+ * 链路本身由 WireGuard 端到端加密，虽然填的是 http:// 也不属于「明文裸奔」，
+ * 不再弹「非加密连接提示」，也不该把用户吓回去；
+ * 注意：isPrivateHost 仍为 true —— 未写 scheme 时仍按 http:// 生成地址（网关通常只监听 http）。
+ */
+export function isTailnetHost(host: string): boolean {
+  const h = host.trim().toLowerCase();
+  if (h.length === 0) {
+    return false;
+  }
+  if (h.endsWith('.ts.net')) {
+    return true;
+  }
+  const parts = h.split('.');
+  if (parts.length === 4) {
+    const a = parseInt(parts[0], 10);
+    const b = parseInt(parts[1], 10);
+    if (!isNaN(a) && !isNaN(b) && a === 100 && b >= 64 && b <= 127) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * 传输安全裁决：返回空串表示放行；非空为错误文案（拒绝连接）。
  * 规则：https 放行；http + 私网放行（由调用方提示用户确认）；http + 公网拒绝。
  */
@@ -104,5 +129,9 @@ export function transportVerdict(server: string): string {
 
 /** 是否是「私网上明文 HTTP」——允许连接但必须提示用户确认 */
 export function isInsecurePrivate(server: string): boolean {
-  return schemeOf(server) !== 'https' && isPrivateHost(hostOf(server));
+  const h = hostOf(server);
+  if (isTailnetHost(h)) {
+    return false;   // M194：Tailscale 是 WireGuard 加密链路，不按明文 HTTP 提示
+  }
+  return schemeOf(server) !== 'https' && isPrivateHost(h);
 }
