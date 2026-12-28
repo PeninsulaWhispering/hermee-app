@@ -2,6 +2,7 @@
 """GitHub README 展示图生成：
 - docs/screenshots/banner.png  1600x900 横幅：左文案 + 右 3 台手机
 - docs/screenshots/showcase.png 1600x760 五机横排展示
+- docs/screenshots/features.png 1600x1760 特色功能海报（4x2 八张带标题的手机图）
 用 2x 超采样绘制后缩到目标尺寸，线条文字锐利。
 输入 dist/store/raw/raw_*.jpeg
 """
@@ -148,7 +149,7 @@ def banner(out_path):
     x = 92
     f_eyebrow = font(24, True)
     d.rounded_rectangle([P(x), P(150), P(x + 46), P(150 + 5)], radius=P(3), fill=ACCENT)
-    d.text((P(x), P(122)), 'HARMONYOS  ·  ARKTS 原生', font=f_eyebrow, fill=ACCENT)
+    d.text((P(x), P(122)), 'HarmonyOS  ·  ArkTS 原生', font=f_eyebrow, fill=ACCENT)
     d.text((P(x), P(196)), '鹤觅 Hermee', font=font(92, True), fill=INK)
     d.text((P(x), P(330)), '连接你自己部署的 Hermes Agent 网关', font=font(38, False), fill=INK)
     d.text((P(x), P(386)), '在手机上随时与 AI 助手对话', font=font(38, False), fill=INK)
@@ -189,7 +190,47 @@ def showcase(out_path):
     print('ok', out_path)
 
 
+FEATURES = [
+    ('raw_files.jpeg', '文件树面板', '会话工作目录树，手机上直接翻'),
+    ('raw_swipe.jpeg', '左滑置顶 · 删除', '列表左滑露出置顶与删除，快整理'),
+    ('raw_approval.jpeg', '审批模式', '手动 / 智能 / 关闭，危险操作先问你'),
+    ('raw_search.jpeg', '会话内搜索', '关键字即时高亮并逐个跳转'),
+    ('raw_chat.jpeg', '聊天气泡', '深浅双主题，气泡随强调色走'),
+    ('raw_models.jpeg', '模型设置', '主模型 + 备用模型链自动兜底'),
+    ('raw_usage.jpeg', '用量统计', '按日 token / 按模型费用一目了然'),
+    ('raw_cron.jpeg', '例行任务', '到点让智能体自动干完把结果送回来'),
+]
+
+
+def features(out_path):
+    w, cols, rows = 1600, 4, 2
+    header_h, cell_w, gap_x, gap_y = 176, 380, 0, 0
+    inner_w, phone_h = 290, round(290 * 2832 / 1316) + 28
+    label_block, top_pad, bot_pad = 96, 28, 46
+    row_h = phone_h + label_block + 40
+    h = header_h + top_pad + rows * row_h + bot_pad
+    c = background(w, h, glow=(800, 260, 560))
+    d = ImageDraw.Draw(c)
+    # 头部
+    d.rounded_rectangle([P(90), P(50), P(136), P(55)], radius=P(3), fill=ACCENT)
+    d.text((P(90), P(72)), '特色功能', font=font(54, True), fill=INK)
+    d.text((P(90), P(142)), '不只是聊天：文件树 · 滑动操作 · 审批模式 · 会话搜索 · 模型设置 · 用量统计 · 例行任务',
+           font=font(24, False), fill=SUB)
+    # 4x2 网格
+    for i, (raw, title, desc) in enumerate(FEATURES):
+        r, col = divmod(i, cols)
+        cx = (w - cols * cell_w) // 2 + col * cell_w + cell_w // 2
+        cy = header_h + top_pad + r * row_h + phone_h // 2
+        place_phone(c, raw, cx, cy, inner_w, angle=0)
+        ty = cy + phone_h // 2 + 22
+        d.text((P(cx), P(ty)), title, font=font(26, True), fill=INK, anchor='ma')
+        d.text((P(cx), P(ty + 38)), desc, font=font(19, False), fill=SUB, anchor='ma')
+    c.convert('RGB').resize((w, h), Image.LANCZOS).save(out_path, 'PNG', optimize=True)
+    print('ok', out_path, f'{w}x{h}')
+
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
     banner(os.path.join(OUT, 'banner.png'))
     showcase(os.path.join(OUT, 'showcase.png'))
+    features(os.path.join(OUT, 'features.png'))
