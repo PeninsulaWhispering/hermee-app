@@ -1,4 +1,4 @@
-# Hermee
+# 鹤觅 Hermee
 
 Hermes Agent 的第三方鸿蒙（HarmonyOS）客户端，用 ArkTS 原生编写。
 

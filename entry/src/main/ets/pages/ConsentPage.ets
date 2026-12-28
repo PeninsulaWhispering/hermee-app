@@ -83,7 +83,7 @@ struct ConsentPage {
           .height(112)
           .objectFit(ImageFit.Contain)
           .margin({ bottom: 6 })
-        Text('Hermee')
+        Text('鹤觅 Hermee')
           .fontSize(28 * this.fontScale)
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.textMain())

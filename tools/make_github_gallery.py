@@ -69,6 +69,16 @@ def phone(raw_path, inner_w, radius=46, bezel=14):
     bd.rounded_rectangle([2 * S, 2 * S, ow - 2 * S, oh - 2 * S], radius=ro - 2 * S,
                          outline=(80, 84, 92, 255), width=S + 1)
     body.alpha_composite(screen, (bz, bz))
+    # 华为标志性的顶部三挖孔（居中并排三颗，还原真机观感）
+    hr = max(4 * S, round(iw * 0.0135))
+    hy = bz + round(P(10) + hr)
+    hx0 = bz + iw // 2
+    hgap = round(hr * 2.7)
+    hd = ImageDraw.Draw(body)
+    for k in (-1, 0, 1):
+        hx = hx0 + k * hgap
+        hd.ellipse([hx - hr, hy - hr, hx + hr, hy + hr], fill=(4, 5, 8, 255),
+                   outline=(46, 50, 58, 255), width=max(1, S // 2))
     # 阴影
     pad = P(60)
     shd = Image.new('RGBA', (ow + pad * 2, oh + pad * 2), (0, 0, 0, 0))
@@ -108,7 +118,7 @@ def banner(out_path):
     f_eyebrow = font(24, True)
     d.rounded_rectangle([P(x), P(150), P(x + 46), P(150 + 5)], radius=P(3), fill=ACCENT)
     d.text((P(x), P(122)), 'HARMONYOS  ·  ARKTS 原生', font=f_eyebrow, fill=ACCENT)
-    d.text((P(x), P(196)), 'Hermee', font=font(104, True), fill=INK)
+    d.text((P(x), P(196)), '鹤觅 Hermee', font=font(92, True), fill=INK)
     d.text((P(x), P(330)), '连接你自己部署的 Hermes Agent 网关', font=font(38, False), fill=INK)
     d.text((P(x), P(386)), '在手机上随时与 AI 助手对话', font=font(38, False), fill=INK)
     f_chip = font(24, False)
@@ -136,10 +146,11 @@ def showcase(out_path):
     w, h = 1600, 780
     c = background(w, h, glow=(800, 300, 520))
     phones = [
-        ('raw_appearance.jpeg', 318, 392, 3, 300),
-        ('raw_sessions.jpeg', 636, 382, 3, 292),
-        ('raw_chat.jpeg', 956, 374, 0, 316),
-        ('raw_about.jpeg', 1280, 392, -3, 300),
+        ('raw_connect.jpeg', 236, 396, 4, 252),
+        ('raw_appearance.jpeg', 520, 388, 2, 256),
+        ('raw_sessions.jpeg', 800, 378, 0, 282),
+        ('raw_chat.jpeg', 1080, 372, -2, 300),
+        ('raw_about.jpeg', 1360, 388, -4, 252),
     ]
     for raw, cx, cy, ang, iw in phones:
         place_phone(c, raw, cx, cy, iw, angle=ang)

@@ -193,7 +193,7 @@ struct AboutPage {
             // 版本与简介
             Column() {
               Row({ space: 8 }) {
-                Text('Hermee')
+                Text('鹤觅 Hermee')
                   .fontSize(17 * this.fontScale)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.cMain())
