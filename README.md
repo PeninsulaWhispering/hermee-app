@@ -8,7 +8,7 @@ Hermes Agent 的第三方鸿蒙（HarmonyOS）客户端，用 ArkTS 原生编写
 
 ![license](https://img.shields.io/badge/license-Apache--2.0-2b74ff) ![platform](https://img.shields.io/badge/platform-HarmonyOS-2b74ff) ![sdk](https://img.shields.io/badge/SDK-API%2026-555)
 
-![Hermee 横幅](docs/screenshots/banner.png)
+![Hermee 横幅](docs/screenshots/banner.png?v=2)
 
 ![界面展示](docs/screenshots/showcase.png)
 
