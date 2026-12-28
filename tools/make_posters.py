@@ -13,12 +13,14 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import make_github_gallery as g
 from make_github_gallery import background, place_phone, FB, FR, INK, SUB, ACCENT, P, S
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_BASE = os.path.join(ROOT, 'dist', 'store', 'posters')
 OUT_AGC = os.path.join(OUT_BASE, 'agc')
 OUT_GZH = os.path.join(OUT_BASE, 'gzh')
+OUT_GZH_LIGHT = os.path.join(OUT_BASE, 'gzh-light')
 
 SHOT_H = 2832 / 1316  # 真机截图高宽比
 
@@ -38,13 +40,21 @@ SHOTS = [
     ('12-about', 'raw_about.jpeg', '关于应用', '版本 · 协议 · 开源许可'),
 ]
 
+_GZH = dict(W=1242, H=1660, title_y=44, title_size=68, bar_h=11, bar_gap=8,
+            desc_gap=22, desc_size=29, phone_top=214, bottom_pad=24, side_pad=96, name='1242x1660')
 PRESETS = {
     'agc': dict(W=1080, H=1920, title_y=64, title_size=78, bar_h=13, bar_gap=10,
                 desc_gap=26, desc_size=32, phone_top=280, bottom_pad=34, side_pad=86,
                 out=OUT_AGC, name='1080x1920'),
-    'gzh': dict(W=1242, H=1660, title_y=44, title_size=68, bar_h=11, bar_gap=8,
-                desc_gap=22, desc_size=29, phone_top=214, bottom_pad=24, side_pad=96,
-                out=OUT_GZH, name='1242x1660'),
+    'gzh': dict(_GZH, out=OUT_GZH),
+    # 公众号浅色主题版：同样的 3:4 版式，截图换成浅色主题（raw_light/）
+    'gzh-light': dict(_GZH, out=OUT_GZH_LIGHT),
+}
+# 每个套装用的截图目录
+RAW_DIRS = {
+    'agc': os.path.join(ROOT, 'dist', 'store', 'raw'),
+    'gzh': os.path.join(ROOT, 'dist', 'store', 'raw'),
+    'gzh-light': os.path.join(ROOT, 'dist', 'store', 'raw_light'),
 }
 
 
@@ -103,7 +113,8 @@ def montage(key, cols=6, thumb_w=200, pad=8):
 
 if __name__ == '__main__':
     want = [a for a in sys.argv[1:] if not a.startswith('-')]
-    for key in ('agc', 'gzh'):
+    for key in ('agc', 'gzh', 'gzh-light'):
+        g.RAW = RAW_DIRS[key]
         pr = PRESETS[key]
         for slug, raw, title, desc in SHOTS:
             if want and slug not in want and slug.split('-')[1] not in want and title not in want:
