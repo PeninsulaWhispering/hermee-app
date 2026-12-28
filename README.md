@@ -8,13 +8,13 @@ Hermes Agent 的第三方鸿蒙（HarmonyOS）客户端，用 ArkTS 原生编写
 
 ![license](https://img.shields.io/badge/license-Apache--2.0-2b74ff) ![platform](https://img.shields.io/badge/platform-HarmonyOS-2b74ff) ![sdk](https://img.shields.io/badge/SDK-API%2026-555)
 
-![Hermee 横幅](docs/screenshots/banner.png?v=2)
+![Hermee 横幅](docs/screenshots/banner.png?v=3)
 
-![界面展示](docs/screenshots/showcase.png)
+![界面展示](docs/screenshots/showcase.png?v=3)
 
 ## 特色功能
 
-![特色功能](docs/screenshots/features.png)
+![特色功能](docs/screenshots/features.png?v=3)
 
 - **文件树面板**：只读浏览网关工作目录，在会话页直接查看项目文件结构
 - **左滑置顶 · 删除**：会话列表左滑即出快捷操作，单手整理列表

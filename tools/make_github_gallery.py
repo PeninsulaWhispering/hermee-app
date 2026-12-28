@@ -51,7 +51,7 @@ def background(w, h, glow=(1340, 380, 520)):
     return out
 
 
-def phone(raw_path, inner_w, radius=46, bezel=14):
+def phone(raw_path, inner_w, radius=46, bezel=14, hole_k=1.28):
     shot = Image.open(os.path.join(RAW, raw_path)).convert('RGB')
     sw, sh = shot.size
     iw = P(inner_w)
@@ -71,9 +71,9 @@ def phone(raw_path, inner_w, radius=46, bezel=14):
                          outline=(80, 84, 92, 255), width=S + 1)
     body.alpha_composite(screen, (bz, bz))
     # 华为标志性的顶部三挖孔：与状态栏同高、居中并排三颗，柔和灰阶镜片 + 左上斜向反光（无硬描边，参照真机截图）
-    hr = max(5 * S, round(iw * 0.0158))
-    hy = bz + round(iw * 0.0705)
-    hgap = round(hr * 4.7)
+    hr = max(5 * S, round(iw * 0.0158 * hole_k))
+    hy = bz + round(iw * 0.0600)  # 与状态栏图标行（时间/电量）垂直居中对齐
+    hgap = round(hr * 3.4)   # 间距调小（1.7 倍直径）
     sp = hole_sprite(hr)
     for k in (-1, 0, 1):
         hx = bz + iw // 2 + k * hgap
@@ -120,8 +120,8 @@ def hole_sprite(radius):
     return img.resize((size // ss, size // ss), Image.LANCZOS)
 
 
-def place_phone(canvas, raw_path, cx, cy, inner_w, angle=0.0):
-    body, shd = phone(raw_path, inner_w)
+def place_phone(canvas, raw_path, cx, cy, inner_w, angle=0.0, hole_k=1.28):
+    body, shd = phone(raw_path, inner_w, hole_k=hole_k)
     if abs(angle) > 0.01:
         body = body.rotate(angle, resample=Image.BICUBIC, expand=True)
         shd = shd.rotate(angle, resample=Image.BICUBIC, expand=True)
