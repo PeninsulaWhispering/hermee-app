@@ -4,7 +4,8 @@ import { bundleManager } from '@kit.AbilityKit';
 import { AppTheme } from '../common/AppTheme';
 import { VisualFx } from '../common/VisualFx';
 import { getServer } from '../common/Prefs';
-import { ApiClient } from '../net/HttpClient';
+import { curves } from '@kit.ArkUI';
+import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp } from '../common/PageNav';
 
 const FEATURES: Array<string> = [
   '实时流式对话，断线自动重连',
@@ -28,6 +29,8 @@ struct AboutPage {
   @State srvVersion: string = '';
   @State srvRunning: boolean = false;
   @State srvProbed: boolean = false;
+  /** M205：直接复用全局连接状态（对话页/M201 写入），进页面不再发探测请求 */
+  @StorageProp('hermes.linkState') linkState: string = 'connecting';
   @State dark: boolean = AppTheme.isDark();
   @State fontScale: number = 1.0;
   @State acc: string = AppTheme.accent();
@@ -53,28 +56,47 @@ struct AboutPage {
     await this.loadServerInfo();
   }
 
-  /** 服务器信息：地址 + /api/status 版本/网关在线 */
+  /** M205：服务器信息只读共享状态（Prefs 服务器地址 + AppStorage connVersion/linkState），不发网络请求 */
   private async loadServerInfo(): Promise<void> {
     if (this.ctx === null) {
       return;
     }
     try {
       const server = await getServer(this.ctx!);
-      this.srvAddr = server.replace('http://', '');
-      if (server.length === 0) {
-        this.srvProbed = true;
-        return;
-      }
-      const c = new ApiClient(server, '');
-      const st = await c.status();
-      this.srvVersion = st.version;
-      this.srvRunning = st.ok && st.gatewayRunning;
+      this.srvAddr = server.replace('http://', '').replace('https://', '');
     } catch (e) {
-      this.srvVersion = '';
-      this.srvRunning = false;
-    } finally {
-      this.srvProbed = true;
+      this.srvAddr = '';
     }
+    const ver = AppStorage.Get<string>('hermes.connVersion');
+    this.srvVersion = ver !== undefined && ver !== null ? ver : '';
+    this.srvProbed = true;
+  }
+
+  /** 网关状态文案/颜色：复用 hermes.linkState（M201：ok/warn/connecting/off） */
+  private linkLabel(): string {
+    if (this.srvAddr.length === 0) {
+      return '未设置';
+    }
+    if (this.linkState === 'ok') {
+      return '已连接';
+    }
+    if (this.linkState === 'off') {
+      return '已断开';
+    }
+    return '连接中…';
+  }
+
+  private linkLabelColor(): string {
+    if (this.srvAddr.length === 0) {
+      return this.cSub();
+    }
+    if (this.linkState === 'ok') {
+      return '#22C55E';
+    }
+    if (this.linkState === 'off') {
+      return '#E06040';
+    }
+    return this.cSub();
   }
 
   /** 打开协议/隐私正文页 */
@@ -122,6 +144,20 @@ struct AboutPage {
     return h !== undefined ? h : 0;
   }
 
+  pageTransition(): void {
+    // M221：按华为「通用应用 UX 体验标准 2.1.5.1.1 层级转场」——左右位移、优先弹簧曲线、时长 ≥200ms：
+    // push 新页整幅滑入（w→0）、旧页 -0.3w 视差；pop 当前页整幅滑回、下层页复位；全程不透明。
+    // M222：时长 350→420（用户觉得偏快）；方向随页签位置（左侧页签自左滑入、右侧页签自右滑入）
+    PageTransitionEnter({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPushX() })
+    PageTransitionExit({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPushX() })
+    PageTransitionEnter({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPopX() })
+    PageTransitionExit({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPopX() })
+  }
+
   build() {
     Stack() {
       Column() {
@@ -157,7 +193,7 @@ struct AboutPage {
             // 版本与简介
             Column() {
               Row({ space: 8 }) {
-                Text('鹤觅Agent')
+                Text('Hermee')
                   .fontSize(17 * this.fontScale)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.cMain())
@@ -171,7 +207,7 @@ struct AboutPage {
               .alignItems(VerticalAlign.Center)
               .width('100%')
 
-              Text('鹤觅Agent 是 Hermes Agent 的第三方鸿蒙客户端：在手机上连接你自己的 Hermes 网关，随时随地继续与 AI 助手对话。')
+              Text('Hermee 是 Hermes Agent 的第三方鸿蒙客户端：在手机上连接你自己的 Hermes 网关，随时随地继续与 AI 助手对话。')
                 .fontSize(12.5 * this.fontScale)
                 .fontColor(this.cSub())
                 .lineHeight(19)
@@ -201,18 +237,17 @@ struct AboutPage {
 
               Row() {
                 Text('服务器版本').fontSize(13.5 * this.fontScale).fontColor(this.cSub())
-                Text(this.srvProbed
-                  ? (this.srvVersion.length > 0 ? 'v' + this.srvVersion : '无法获取') : '检测中…')
+                Text(this.srvVersion.length > 0 ? 'v' + this.srvVersion : '—')
                   .fontSize(13.5 * this.fontScale).fontColor(this.cMain())
                   .margin({ left: 8 }).layoutWeight(1).textAlign(TextAlign.End)
               }
               .width('100%').alignItems(VerticalAlign.Center).padding({ top: 8, bottom: 8 })
 
               Row() {
-                Text('网关状态').fontSize(13.5 * this.fontScale).fontColor(this.cSub())
-                Text(this.srvProbed ? (this.srvRunning ? '在线' : '未运行') : '检测中…')
+                Text('连接状态').fontSize(13.5 * this.fontScale).fontColor(this.cSub())
+                Text(this.linkLabel())
                   .fontSize(13.5 * this.fontScale)
-                  .fontColor(this.srvProbed ? (this.srvRunning ? '#22C55E' : '#E06040') : this.cSub())
+                  .fontColor(this.linkLabelColor())
                   .margin({ left: 8 }).layoutWeight(1).textAlign(TextAlign.End)
               }
               .width('100%').alignItems(VerticalAlign.Center).padding({ top: 8, bottom: 8 })
@@ -274,6 +309,32 @@ struct AboutPage {
               .onClick(() => {
                 this.openDoc('agreement');
               })
+
+              Divider()
+                .color(this.cBorder())
+                .margin({ top: 12, bottom: 12 })
+
+              Row() {
+                Column() {
+                  Text('开源许可').fontSize(15 * this.fontScale).fontWeight(FontWeight.Bold)
+                    .fontColor(this.cMain())
+                  Text('Apache License 2.0')
+                    .fontSize(11.5 * this.fontScale)
+                    .fontColor(this.cSub())
+                    .margin({ top: 2 })
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+                SymbolGlyph($r('sys.symbol.chevron_right'))
+                  .fontSize(16)
+                  .fontColor([this.cSub()])
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+              .onClick(() => {
+                this.openDoc('license');
+              })
             }
             .alignItems(HorizontalAlign.Start)
             .padding(16)
@@ -300,6 +361,38 @@ struct AboutPage {
                 .width('100%')
                 .margin({ top: 5 })
               }, (line: string) => line)
+            }
+            .alignItems(HorizontalAlign.Start)
+            .padding(16)
+            .borderRadius(18)
+            .backgroundColor(this.cCard())
+            .border({ width: 1, color: this.cBorder() })
+            .width('100%')
+            .margin({ bottom: 16 })
+
+            // 关注公众号（M199：引流模块；M200：换成真实公众号二维码；M217：文案「关注我」，去「与自建 AI / NAS 折腾记录」）
+            Column() {
+              Text('关注我').fontSize(15 * this.fontScale).fontWeight(FontWeight.Bold)
+                .fontColor(this.cMain()).width('100%').margin({ bottom: 10 })
+              Row({ space: 14 }) {
+                Column() {
+                  Text('微信公众号').fontSize(12 * this.fontScale).fontColor(this.cSub())
+                  Text('半岛呓语').fontSize(17 * this.fontScale).fontWeight(FontWeight.Bold)
+                    .fontColor(this.cMain()).margin({ top: 4 })
+                  Text('扫码关注，获取应用更新').fontSize(11.5 * this.fontScale)
+                    .fontColor(this.cSub()).margin({ top: 6 })
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+                // M200：微信公众号「半岛呓语」二维码（微信识别：不加圆角/遮罩，保留白底留白）
+                Image($r('app.media.wechat_qr'))
+                  .width(96)
+                  .height(96)
+                  .objectFit(ImageFit.Contain)
+                  .interpolation(ImageInterpolation.High)
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
             }
             .alignItems(HorizontalAlign.Start)
             .padding(16)

@@ -3,6 +3,7 @@ import hilog from '@ohos.hilog';
 import { StatusInfo, MeInfo, SessionInfo, MessageRow, LoginResult, ApiError } from '../model/Types';
 import { AuthManager } from './AuthManager';
 import { hostOf, isPrivateHost, transportVerdict } from './Transport';
+import { NET_OFFLINE_MSG, NET_CERT_MSG, NET_TIMEOUT_MSG, isCertErrorText } from '../common/NetErr';
 
 /**
  * M131：/api/model/options 的 provider/model 行（对应网关 contracts ModelOptionProvider + ModelCapabilities / ModelPricing）。
@@ -244,14 +245,35 @@ async function requestRaw(url: string, method: string, cookie: string,
     };
   } catch (e) {
     const err = e as BusinessErrorLike;
-    throw new ApiError(0, '网络异常: ' + (err.message ?? String(e)));
+    // M213：TLS 证书不受信任 → 友好提示（不跳过校验）；其余底层英文超时统一收敛为中文断网提示
+    if (err !== undefined && err !== null && err.message !== undefined && isCertErrorText(err.message)) {
+      throw new ApiError(0, NET_CERT_MSG);
+    }
+    // M217：超时单独给文案（原来超时也报「网络连接已断开」，误导）
+    if (isTimeoutError(err)) {
+      throw new ApiError(0, NET_TIMEOUT_MSG);
+    }
+    throw new ApiError(0, NET_OFFLINE_MSG);
   } finally {
     client.destroy();
   }
 }
 
 interface BusinessErrorLike {
+  code?: number;
   message?: string;
+}
+
+/** M217：底层是否为读/连超时（系统 http 超时错误码 2300028，或英文 timeout 文本） */
+function isTimeoutError(err: BusinessErrorLike): boolean {
+  if (err === undefined || err === null) {
+    return false;
+  }
+  if (err.code === 2300028) {
+    return true;
+  }
+  const m: string = err.message !== undefined ? err.message.toLowerCase() : '';
+  return m.indexOf('timeout') >= 0 || m.indexOf('timed out') >= 0;
 }
 
 /** M20：历史分页结果 */
@@ -268,6 +290,17 @@ function parseObj(body: string): Record<string, Object> {
   } catch (e) {
     throw new ApiError(-1, '响应不是合法 JSON');
   }
+}
+
+export interface FsEntry {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+}
+
+export interface FsListResult {
+  entries: Array<FsEntry>;
+  error: string;
 }
 
 export class ApiClient {
@@ -315,9 +348,44 @@ export class ApiClient {
     return r;
   }
 
+  /** M216：GET /api/fs/default-cwd —— 当前工作目录（文件树根） */
+  async fsDefaultCwd(): Promise<string> {
+    const r = await this.req(this.server + '/api/fs/default-cwd', http.RequestMethod.GET, null, 8000);
+    if (r.code !== 200) {
+      throw new ApiError(r.code, '获取工作目录失败 (HTTP ' + r.code + ')');
+    }
+    const o = parseObj(r.body);
+    return typeof o['cwd'] === 'string' ? o['cwd'] as string : '';
+  }
+
+  /** M216：GET /api/fs/list?path=… —— 目录列表（网关 /api/fs 系列，与桌面端文件树同源） */
+  async fsList(path: string): Promise<FsListResult> {
+    const url = this.server + '/api/fs/list?path=' + encodeURIComponent(path);
+    const r = await this.req(url, http.RequestMethod.GET, null, 12000);
+    if (r.code !== 200) {
+      throw new ApiError(r.code, '读取目录失败 (HTTP ' + r.code + ')');
+    }
+    const o = parseObj(r.body);
+    const out: Array<FsEntry> = [];
+    const arr = o['entries'] as Array<Object>;
+    if (arr !== undefined && arr !== null) {
+      for (const it of arr) {
+        const e = it as Record<string, Object>;
+        const name = typeof e['name'] === 'string' ? e['name'] as string : '';
+        const pth = typeof e['path'] === 'string' ? e['path'] as string : '';
+        if (name.length === 0 || pth.length === 0) {
+          continue;
+        }
+        out.push({ name: name, path: pth, isDirectory: e['isDirectory'] === true } as FsEntry);
+      }
+    }
+    const err = typeof o['error'] === 'string' ? o['error'] as string : '';
+    return { entries: out, error: err } as FsListResult;
+  }
+
   /** GET /api/status（公开） */
-  async status(): Promise<StatusInfo> {
-    const r = await requestRaw(this.server + '/api/status', http.RequestMethod.GET, '', null, 8000);
+  async status(timeoutMs: number = 8000): Promise<StatusInfo> {
+    const r = await requestRaw(this.server + '/api/status', http.RequestMethod.GET, '', null, timeoutMs);
     const o = parseObj(r.body);
     const info: StatusInfo = {
       version: typeof o['version'] === 'string' ? o['version'] as string : '',
@@ -631,7 +699,8 @@ export class ApiClient {
 
   /** M135：GET /api/analytics/usage?days=N —— 用量统计（网关 web_routers/analytics.py） */
   async usageAnalytics(days: number): Promise<UsageReport> {
-    const r = await this.req(this.server + '/api/analytics/usage?days=' + days, http.RequestMethod.GET, null, 20000);
+    // M217：20s → 45s（网关首次聚合 30 天用量可能很慢，20s 会直接超时）
+    const r = await this.req(this.server + '/api/analytics/usage?days=' + days, http.RequestMethod.GET, null, 45000);
     if (r.code !== 200) {
       throw new ApiError(r.code, '获取用量统计失败 (HTTP ' + r.code + ')');
     }

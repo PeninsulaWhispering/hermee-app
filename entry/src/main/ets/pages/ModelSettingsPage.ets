@@ -1,9 +1,12 @@
 import common from '@ohos.app.ability.common';
+import { VisualFx } from '../common/VisualFx';
 import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import { AppTheme } from '../common/AppTheme';
 import { getServer, getCookie } from '../common/Prefs';
 import { ApiClient, ModelOption, FallbackEntry, ModelConfigState, ModelSetResult } from '../net/HttpClient';
+import { curves } from '@kit.ArkUI';
+import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp } from '../common/PageNav';
 
 /** M135：模型设置选择器的行 */
 interface PickerRow {
@@ -484,6 +487,7 @@ struct ModelSettingsPage {
       .padding({ left: 14, right: 14, top: 2, bottom: this.sysBottom() + 12 })
       .borderRadius({ topLeft: 20, topRight: 20 })
       .backgroundColor(this.dark ? '#1A1C22' : '#FFFFFF')
+      .systemMaterial(VisualFx.popupMaterial())
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
       .onClick(() => {
       })
@@ -496,6 +500,20 @@ struct ModelSettingsPage {
     .onClick(() => {
       this.pickerOpen = false;
     })
+  }
+
+  pageTransition(): void {
+    // M221：按华为「通用应用 UX 体验标准 2.1.5.1.1 层级转场」——左右位移、优先弹簧曲线、时长 ≥200ms：
+    // push 新页整幅滑入（w→0）、旧页 -0.3w 视差；pop 当前页整幅滑回、下层页复位；全程不透明。
+    // M222：时长 350→420（用户觉得偏快）；方向随页签位置（左侧页签自左滑入、右侧页签自右滑入）
+    PageTransitionEnter({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPushX() })
+    PageTransitionExit({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPushX() })
+    PageTransitionEnter({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPopX() })
+    PageTransitionExit({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPopX() })
   }
 
   build() {
@@ -765,6 +783,7 @@ struct ModelSettingsPage {
           .padding(18)
           .borderRadius(18)
           .backgroundColor(this.cCard())
+          .systemMaterial(VisualFx.popupMaterial(true))
           .width('86%')
           .constraintSize({ maxWidth: 420 })
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })

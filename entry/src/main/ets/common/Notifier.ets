@@ -137,7 +137,16 @@ export async function notifyTurnEvent(sessionId: string, title: string, text: st
     }
   }
   if (!permissionReady) {
-    return; // 未授权静默跳过
+    // M203：不再靠进入页面时主动申请把 permissionReady 置真；发通知前静默查一次系统真实权限（不弹窗），
+    // 未授权则静默跳过（App 内消息显示不受影响），已授权则后台提醒照常工作
+    try {
+      permissionReady = await notificationManager.isNotificationEnabled();
+    } catch (e) {
+      permissionReady = false;
+    }
+    if (!permissionReady) {
+      return;
+    }
   }
   try {
     const info: wantAgent.WantAgentInfo = {
@@ -189,5 +198,5 @@ export async function notifyKind(kind: string, sessionId: string, body: string):
 
 /** M155：测试通知（通知设置页用）——不受前台/开关影响，只要求已授权 */
 export async function notifyTest(): Promise<void> {
-  await notifyTurnEvent('', '鹤觅Agent 通知测试', '通知已正常送达，点此可回到应用', true);
+  await notifyTurnEvent('', 'Hermee 通知测试', '通知已正常送达，点此可回到应用', true);
 }

@@ -3,6 +3,7 @@ import { ApiError } from '../model/Types';
 import { AuthManager } from './AuthManager';
 import util from '@ohos.util';
 import hilog from '@ohos.hilog';
+import { NET_OFFLINE_MSG } from '../common/NetErr';
 
 /** 连接编排：ws-ticket → connect → 等 gateway.ready → client.capabilities。
  *  断线自动重连（2/4/8s 退避，重连后重跑握手并通知页面重建状态）。
@@ -147,7 +148,7 @@ export class Gateway {
   private waitReady(client: WsClient): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
-        reject(new ApiError(-2, '等待 gateway.ready 超时'));
+        reject(new ApiError(-2, NET_OFFLINE_MSG));
       }, READY_TIMEOUT_MS);
       const prev = client.onEvent;
       client.onEvent = (e: GatewayEvent) => {
@@ -196,7 +197,7 @@ export class Gateway {
   call(method: string, params: Record<string, Object>, timeoutMs: number = DEFAULT_CALL_TIMEOUT_MS):
     Promise<Record<string, Object>> {
     if (this.ws === null) {
-      return Promise.reject(new ApiError(0, '未连接'));
+      return Promise.reject(new ApiError(0, NET_OFFLINE_MSG));
     }
     return this.ws.call(method, params, timeoutMs);
   }

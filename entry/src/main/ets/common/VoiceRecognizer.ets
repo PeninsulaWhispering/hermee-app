@@ -38,7 +38,7 @@ export class VoiceRecognizer {
       }
       if (!granted) {
         this.disabled = true;
-        onError('麦克风权限被拒绝，请在系统设置中为鹤觅Agent开启麦克风权限', true);
+        onError('麦克风权限被拒绝，请在系统设置中为Hermee开启麦克风权限', true);
         return false;
       }
     } catch (e) {

@@ -1,16 +1,18 @@
 import common from '@ohos.app.ability.common';
 import router from '@ohos.router';
+import { curves } from '@kit.ArkUI';
 import { AppTheme } from '../common/AppTheme';
+import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp } from '../common/PageNav';
 
 /**
  * 上架合规：用户协议 / 隐私政策正文页。
- * 路由参数 doc = 'privacy' | 'agreement'。首页同意门与「关于」页共用本页。
+ * 路由参数 doc = 'privacy' | 'agreement' | 'license'。仅作只读展示入口（关于页进入）；M202 起不再承担首次启动同意门。
  * 文案中的主体名称、联系邮箱、备案号在提交应用市场前替换为真实信息（见 LEGAL_* 常量）。
  */
-const LEGAL_ENTITY: string = '鹤觅Agent 开源项目维护者';
+const LEGAL_ENTITY: string = 'Hermee 开源项目维护者';
 const LEGAL_EMAIL: string = '本仓库 GitHub Issues';
 const LEGAL_ICP: string = '未备案（开源侧载版，非应用市场分发）';
-const LEGAL_UPDATE: string = '2026-12-27';
+const LEGAL_UPDATE: string = '2026-12-28';
 
 interface Section {
   h: string;
@@ -20,11 +22,11 @@ interface Section {
 const PRIVACY: Array<Section> = [
   {
     h: '一、我们是谁',
-    body: '鹤觅Agent（以下称「本应用」）是 Hermes Agent 的第三方鸿蒙客户端，由' + LEGAL_ENTITY + '开发并提供。本应用不是模型服务提供者，不运营任何中转服务器：你需要在首次使用时填写你自己（或你所在组织）部署的 Hermes 网关地址，并用自己的账号登录。'
+    body: 'Hermee（以下称「本应用」）是 Hermes Agent 的第三方鸿蒙客户端，由' + LEGAL_ENTITY + '开发并提供。本应用不是模型服务提供者，不运营任何中转服务器：你需要在首次使用时填写你自己（或你所在组织）部署的 Hermes 网关地址，并用自己的账号登录。'
   },
   {
     h: '二、我们收集哪些信息，为什么收集',
-    body: '1. 服务器地址、端口、用户名：仅保存在你的设备本地（应用私有首选项存储）；登录密码与会话凭据保存在系统安全存储（资产存储）中并加密保护。这些信息仅用于连接你填写的网关并自动续登，不会上传给我们或任何第三方。\n2. 会话凭据（登录 Cookie）：保存于系统安全存储并加密保护，用于保持登录状态。\n3. 对话内容与附件：由你输入或选择，经你填写的服务器地址直接发送到该网关；本应用不设服务器，不中转、不收集、不备份你的对话内容。公网地址必须使用 HTTPS 加密连接；仅当你连接局域网等私网地址时才可能使用未加密连接，此时应用会在连接前明确提示并需你确认。\n4. 麦克风语音：仅在你按住说话时采集，交由系统语音识别能力转为文字后填入输入框；不保存录音，不将音频上传给我们。\n5. 通知与后台运行：回复完成、待审批、待回答的提醒为本机本地通知；仅在「有回复正在生成且应用处于后台」时启用后台长时任务以维持连接，回合结束即停止。\n6. 外观与偏好设置（主题、字号、气泡颜色等）：仅保存在设备本地。'
+    body: '1. 服务器地址、端口、用户名：仅保存在你的设备本地（应用私有首选项存储）；登录密码与会话凭据保存在系统安全存储（资产存储）中并加密保护。这些信息仅用于连接你填写的网关并自动续登，不会上传给我们或任何第三方。\n2. 会话凭据（登录 Cookie）：保存于系统安全存储并加密保护，用于保持登录状态。\n3. 对话内容与附件：由你输入或选择，经你填写的服务器地址直接发送到该网关；本应用不设服务器，不中转、不收集、不备份你的对话内容。公网地址必须使用 HTTPS 加密连接；仅当你连接局域网等私网地址时才可能使用未加密连接，此时应用会在连接前明确提示并需你确认。\n4. 麦克风语音：仅在你按住说话时采集，交由系统语音识别能力转为文字后填入输入框；不保存录音，不将音频上传给我们。\n5. 通知与后台运行：回复完成、待审批、待回答的提醒为本机本地通知；仅在「有回复正在生成且应用处于后台」时启用后台长时任务以维持连接，回合结束即停止。\n6. 外观与偏好设置（主题、字号、气泡颜色等）：仅保存在设备本地。\n7. 传输加密：本应用仅与你自行配置的自建服务器（网关）通信。服务器地址为 https:// 时全程使用 TLS 加密，并按系统标准校验服务器证书；局域网等私网地址若使用 http:// 明文连接，仅在连接前经你明确确认后才会使用；公网地址禁止明文连接。\n8. 凭据存储：登录密码与会话凭据仅保存在本机系统加密存储（HarmonyOS Asset Store）中，用于断线后自动重新登录；不上传、不同步，也不做云备份导出。\n9. 本地通知：回合完成或需要审批时的通知仅发布到本机系统通知中心，通知内容可能包含回复摘要，不经过任何第三方。'
   },
   {
     h: '三、我们不收集什么',
@@ -40,7 +42,7 @@ const PRIVACY: Array<Section> = [
   },
   {
     h: '六、传输与存储安全',
-    body: '登录密码、会话凭据等敏感信息保存在系统安全存储中加密保护，不以明文形式写入普通配置文件。与服务器通信时，公网地址强制使用 HTTPS（加密传输）；私网地址若使用 HTTP 明文连接，应用会在连接前明确提示风险并由你确认。'
+    body: '登录密码、会话凭据等敏感信息保存在系统安全存储中加密保护，不以明文形式写入普通配置文件。与服务器通信时，https:// 地址全程使用 TLS 加密并按系统标准校验服务器证书；公网地址强制使用 HTTPS（禁止明文连接）；私网地址若使用 HTTP 明文连接，应用会在连接前明确提示风险并由你确认。'
   },
   {
     h: '七、存储期限与删除方式',
@@ -87,6 +89,17 @@ const AGREEMENT: Array<Section> = [
   }
 ];
 
+const LICENSE_DOC: Array<Section> = [
+  {
+    h: '开源许可证',
+    body: 'Hermee 以 Apache License 2.0 开源发布。你可以免费使用、复制、修改、分发本软件（包括商业用途），但须遵守许可证条款：保留版权与许可证声明；在修改过的文件中注明改动；如原项目附带 NOTICE 文件，需保留其中的声明；不得使用项目名称或商标暗示背书。\n\n许可证全文：https://www.apache.org/licenses/LICENSE-2.0\n\nCopyright (c) 2026 PeninsulaWhispering'
+  },
+  {
+    h: '第三方组件与商标',
+    body: '本应用使用 HarmonyOS SDK 提供的系统能力；内置字体 Mona Sans、JetBrains Mono 以 SIL Open Font License 1.1 授权。Hermes Agent 及相关名称归其权利人所有，本应用为其第三方客户端，与 Hermes Agent 项目无隶属关系，也未获其背书。'
+  }
+];
+
 @Entry
 @Component
 struct LegalPage {
@@ -114,7 +127,7 @@ struct LegalPage {
       const p = router.getParams() as Record<string, Object>;
       if (p !== undefined && p !== null) {
         const d = p['doc'] as string;
-        if (d === 'agreement' || d === 'privacy') {
+        if (d === 'agreement' || d === 'privacy' || d === 'license') {
           this.doc = d;
         }
       }
@@ -124,11 +137,17 @@ struct LegalPage {
   }
 
   private title(): string {
-    return this.doc === 'agreement' ? '用户协议' : '隐私政策';
+    if (this.doc === 'agreement') {
+      return '用户协议';
+    }
+    return this.doc === 'license' ? '开源许可' : '隐私政策';
   }
 
   private sections(): Array<Section> {
-    return this.doc === 'agreement' ? AGREEMENT : PRIVACY;
+    if (this.doc === 'agreement') {
+      return AGREEMENT;
+    }
+    return this.doc === 'license' ? LICENSE_DOC : PRIVACY;
   }
 
   private sysTop(): number {
@@ -139,6 +158,20 @@ struct LegalPage {
   private sysBottom(): number {
     const h = AppStorage.get<number>('navBarHeight');
     return h !== undefined ? h : 0;
+  }
+
+  pageTransition(): void {
+    // M221：按华为「通用应用 UX 体验标准 2.1.5.1.1 层级转场」——左右位移、优先弹簧曲线、时长 ≥200ms：
+    // push 新页整幅滑入（w→0）、旧页 -0.3w 视差；pop 当前页整幅滑回、下层页复位；全程不透明。
+    // M222：时长 350→420（用户觉得偏快）；方向随页签位置（左侧页签自左滑入、右侧页签自右滑入）
+    PageTransitionEnter({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPushX() })
+    PageTransitionExit({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPushX() })
+    PageTransitionEnter({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPopX() })
+    PageTransitionExit({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPopX() })
   }
 
   build() {

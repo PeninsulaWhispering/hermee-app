@@ -1,4 +1,4 @@
-import router from '@ohos.router';
+import { replaceWithFade, PageNavParams, setNavDir } from '../common/PageNav';
 import { AppTheme } from '../common/AppTheme';
 import { VisualFx } from '../common/VisualFx';
 import { Translucency } from '../common/Translucency';
@@ -36,13 +36,18 @@ export struct BottomTabs {
   }
 
   private goPage(key: string): void {
+    // M222：按页签左右位置定转场方向——目标在左 → 自左滑入，目标在右 → 自右滑入
+    const order: Array<string> = ['connect', 'chat', 'settings'];
+    const from = order.indexOf(this.active);
+    const to = order.indexOf(key);
+    setNavDir(to >= 0 && from >= 0 && to < from ? 'left' : 'right');
     // 顶层三页之间用 replaceUrl 切换（不堆返回栈，返回键行为与系统页签一致）
     if (key === 'connect') {
-      router.replaceUrl({ url: 'pages/ConnectPage', params: { manual: true } });
+      replaceWithFade('pages/ConnectPage', { manual: true } as PageNavParams);
     } else if (key === 'settings') {
-      router.replaceUrl({ url: 'pages/SettingsPage' });
+      replaceWithFade('pages/SettingsPage');
     } else {
-      router.replaceUrl({ url: 'pages/SessionsPage' });
+      replaceWithFade('pages/SessionsPage');
     }
   }
 
@@ -127,6 +132,8 @@ export struct BottomTabs {
       .borderRadius(29)
       // M148：窗口透明——底栏底色/模糊随 设置-外观-窗口透明（glass 磨砂档 / clear 仅半透底不挂模糊）
       .backgroundColor(VisualFx.tabBg(this.isDark()))
+      // M209：底部悬浮栏按沉浸光感规范挂 THIN 系统材质（不支持/clear 模式自动回退原底色+模糊）
+      .systemMaterial(VisualFx.bottomMaterial())
       .backgroundBlurStyle(VisualFx.tabBlur(Translucency.current().material),
         { colorMode: this.isDark() ? ThemeColorMode.DARK : ThemeColorMode.LIGHT })
       .border({ width: 1, color: this.isDark() ? '#33FFFFFF' : '#80FFFFFF' })

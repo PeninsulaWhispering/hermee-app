@@ -1,12 +1,13 @@
 import common from '@ohos.app.ability.common';
 import router from '@ohos.router';
+import { replaceWithFade } from '../common/PageNav';
 import { AppTheme } from '../common/AppTheme';
 import { getPrivacyAgreed, setPrivacyAgreed } from '../common/Prefs';
 
 /**
- * 上架合规：首次启动隐私同意门（应用的启动页）。
- * 同意前不做任何联网、不申请任何权限；同意后才进入连接页（ConnectPage）。
- * 已同意则直接 replaceUrl 进 ConnectPage，不再展示本页。
+ * ⚠ M202 已停用（接入华为隐私托管）：隐私声明/首次授权弹窗由系统托管弹出，应用内不得再自建隐私同意门；
+ * 本文件不再作为启动页，也已从 main_pages.json 移除路由，保留仅为历史记录，禁止重新启用。
+ * （原逻辑：首次启动隐私同意门，同意前不联网/不申请权限，同意后进 ConnectPage。）
  */
 @Entry
 @Component
@@ -37,7 +38,7 @@ struct ConsentPage {
     this.acc = AppTheme.accent();
     const agreed = await getPrivacyAgreed(this.ctx);
     if (agreed) {
-      router.replaceUrl({ url: 'pages/ConnectPage' });
+      replaceWithFade('pages/ConnectPage');
       return;
     }
     this.ready = true;
@@ -51,7 +52,7 @@ struct ConsentPage {
       return;
     }
     await setPrivacyAgreed(this.ctx, true);
-    router.replaceUrl({ url: 'pages/ConnectPage' });
+    replaceWithFade('pages/ConnectPage');
   }
 
   private disagree(): void {
@@ -82,7 +83,7 @@ struct ConsentPage {
           .height(112)
           .objectFit(ImageFit.Contain)
           .margin({ bottom: 6 })
-        Text('鹤觅Agent')
+        Text('Hermee')
           .fontSize(28 * this.fontScale)
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.textMain())
@@ -97,7 +98,7 @@ struct ConsentPage {
 
       Scroll() {
         Column() {
-          Text('欢迎使用鹤觅Agent')
+          Text('欢迎使用Hermee')
             .fontSize(17 * this.fontScale)
             .fontWeight(FontWeight.Bold)
             .fontColor(AppTheme.textMain())

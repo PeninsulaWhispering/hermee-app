@@ -9,6 +9,8 @@ import {
   getNotifyKindEnabled, setNotifyKindEnabled
 } from '../common/Prefs';
 import { ensureNotifyPermission, loadNotifyPrefs, notifyTest, requestNotifyPermission } from '../common/Notifier';
+import { curves } from '@kit.ArkUI';
+import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp } from '../common/PageNav';
 
 interface NotifyScene {
   kind: string;
@@ -210,6 +212,20 @@ struct NotifyPage {
     .alignItems(VerticalAlign.Center)
     .padding({ top: 10, bottom: 10 })
     .opacity(this.master ? 1 : 0.55)
+  }
+
+  pageTransition(): void {
+    // M221：按华为「通用应用 UX 体验标准 2.1.5.1.1 层级转场」——左右位移、优先弹簧曲线、时长 ≥200ms：
+    // push 新页整幅滑入（w→0）、旧页 -0.3w 视差；pop 当前页整幅滑回、下层页复位；全程不透明。
+    // M222：时长 350→420（用户觉得偏快）；方向随页签位置（左侧页签自左滑入、右侧页签自右滑入）
+    PageTransitionEnter({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPushX() })
+    PageTransitionExit({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPushX() })
+    PageTransitionEnter({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPopX() })
+    PageTransitionExit({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPopX() })
   }
 
   build() {

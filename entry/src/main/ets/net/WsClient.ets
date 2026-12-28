@@ -6,6 +6,7 @@ import hilog from '@ohos.hilog';
 import util from '@ohos.util';
 import { AuthManager } from './AuthManager';
 import { transportVerdict } from './Transport';
+import { NET_OFFLINE_MSG, NET_CERT_MSG, isCertErrorText } from '../common/NetErr';
 
 /** JSON-RPC 2.0 over WebSocket（文本帧）。
  *  - call(): 请求按 id 配对，默认超时 60s（审批等长操作自行传 300000）
@@ -74,7 +75,7 @@ export class WsClient {
       this.ws!.connect(url, (err: BusinessError, value: Object) => {
         if (err !== undefined && err !== null) {
           hilog.info(0x0000, 'HERMES_WS', 'open fail: ' + err.code + ' ' + err.message);
-          reject(new ApiError(0, 'WS 连接失败: ' + err.message));
+          reject(new ApiError(0, isCertErrorText(err.message) ? NET_CERT_MSG : NET_OFFLINE_MSG));
         } else {
           hilog.info(0x0000, 'HERMES_WS', 'open ok');
           resolve(value as string);
@@ -169,6 +170,12 @@ export class WsClient {
         throw new ApiError(-1, 'ws-ticket 为空');
       }
       return t;
+    } catch (e) {
+      const err = e as Error;
+      if (err !== undefined && err !== null && isCertErrorText(err.message)) {
+        throw new ApiError(0, NET_CERT_MSG);
+      }
+      throw err;
     } finally {
       client.destroy();
     }
@@ -200,7 +207,7 @@ export class WsClient {
     };
     const ws = this.ws;
     if (ws === null || !this.ready) {
-      return Promise.reject(new ApiError(0, 'WS 未连接'));
+      return Promise.reject(new ApiError(0, NET_OFFLINE_MSG));
     }
     return new Promise<Record<string, Object>>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve, reject: reject } as PendingCall);
@@ -208,13 +215,13 @@ export class WsClient {
       ws.send(JSON.stringify(frame), (err: BusinessError) => {
         if (err !== undefined && err !== null) {
           this.pending.delete(id);
-          reject(new ApiError(0, '发送失败: ' + err.message));
+          reject(new ApiError(0, NET_OFFLINE_MSG));
           return;
         }
         setTimeout(() => {
           if (this.pending.has(id)) {
             this.pending.delete(id);
-            reject(new ApiError(-2, '请求超时 (' + method + ')'));
+            reject(new ApiError(-2, NET_OFFLINE_MSG));
           }
         }, timeoutMs);
       });

@@ -59,7 +59,7 @@ async function put(context: common.Context, key: string, value: preferences.Valu
   await p.flush();
 }
 
-/** 上架合规：隐私政策与用户协议同意状态（首次启动门，同意前不得联网/申请权限） */
+/** M202 已停用（接入华为隐私托管，同意状态由系统管理）：保留读写函数兼容旧数据，应用内不再用其拦截启动 */
 export async function getPrivacyAgreed(context: common.Context): Promise<boolean> {
   const p = await pref(context);
   return await p.get('legal.agreed.v1', false) as boolean;
@@ -117,6 +117,8 @@ interface SavedConnRec {
   server: string;
   username: string;
   password: string;
+  /** M199：收藏别名（之前读写都丢了 name 字段 → 重启后别名恢复成原地址） */
+  name: string;
 }
 
 async function readSavedRaw(p: preferences.Preferences): Promise<Array<SavedConnRec>> {
@@ -129,8 +131,9 @@ async function readSavedRaw(p: preferences.Preferences): Promise<Array<SavedConn
         const srv = typeof o['server'] === 'string' ? o['server'] as string : '';
         const usr = typeof o['username'] === 'string' ? o['username'] as string : '';
         const pwd = typeof o['password'] === 'string' ? o['password'] as string : '';
+        const nm = typeof o['name'] === 'string' ? o['name'] as string : '';
         if (srv.length > 0 && usr.length > 0) {
-          const r: SavedConnRec = { server: srv, username: usr, password: pwd };
+          const r: SavedConnRec = { server: srv, username: usr, password: pwd, name: nm };
           out.push(r);
         }
       }
@@ -158,8 +161,8 @@ export async function getSavedConnections(context: common.Context): Promise<stri
     } else {
       pwd = await getSecret(alias);
     }
-    const s: SavedConnRec = { server: c.server, username: c.username, password: '' };
-    const f: SavedConnRec = { server: c.server, username: c.username, password: pwd };
+    const s: SavedConnRec = { server: c.server, username: c.username, password: '', name: c.name };
+    const f: SavedConnRec = { server: c.server, username: c.username, password: pwd, name: c.name };
     stripped.push(s);
     filled.push(f);
   }
@@ -185,8 +188,9 @@ export async function setSavedConnections(context: common.Context, v: string): P
         const srv = typeof o['server'] === 'string' ? o['server'] as string : '';
         const usr = typeof o['username'] === 'string' ? o['username'] as string : '';
         const pwd = typeof o['password'] === 'string' ? o['password'] as string : '';
+        const nm = typeof o['name'] === 'string' ? o['name'] as string : '';
         if (srv.length > 0 && usr.length > 0) {
-          const r: SavedConnRec = { server: srv, username: usr, password: pwd };
+          const r: SavedConnRec = { server: srv, username: usr, password: pwd, name: nm };
           next.push(r);
         }
       }
@@ -202,7 +206,7 @@ export async function setSavedConnections(context: common.Context, v: string): P
     if (c.password.length > 0) {
       await putSecret(alias, c.password);
     }
-    const s: SavedConnRec = { server: c.server, username: c.username, password: '' };
+    const s: SavedConnRec = { server: c.server, username: c.username, password: '', name: c.name };
     stripped.push(s);
   }
   for (const o of prev) {

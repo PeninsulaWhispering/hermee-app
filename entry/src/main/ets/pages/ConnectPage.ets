@@ -1,4 +1,5 @@
 import router from '@ohos.router';
+import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp, replaceWithFade } from '../common/PageNav';
 import { autoFillManager } from '@kit.AbilityKit';
 import { BottomTabs } from '../components/BottomTabs';
 import window from '@ohos.window';
@@ -12,6 +13,8 @@ import { LoginResult } from '../model/Types';
 import { AppTheme } from '../common/AppTheme';
 import { resetGateway } from '../store/AppSession';
 import promptAction from '@ohos.promptAction';
+import { vibrator } from '@kit.SensorServiceKit';
+import { curves } from '@kit.ArkUI';
 
 /** M68：收藏的服务器连接信息 */
 interface SavedConn {
@@ -27,6 +30,8 @@ interface SavedConn {
 struct ConnectPage {
   // M72：地址拆成「地址（主机）」+「端口」两格
   @State hostText: string = '';
+  /** M213：地址栏 scheme 选择（默认 http；输入 https:// 完整地址时自动同步） */
+  @State scheme: string = 'http';
   @State portText: string = '';
   @State username: string = '';
   @State password: string = '';
@@ -45,6 +50,8 @@ struct ConnectPage {
   // M94：首帧就用 AppTheme 已解析的深浅色（原来固定 false，深色模式下切页首帧是浅色 → 闪烁）
   @State dark: boolean = AppTheme.isDark();
   @StorageProp('themeTick') @Watch('onThemeTick') themeTick: number = 0;
+  /** M211：连接（会话）状态——复用全局单一事实源 hermes.linkState（M201/M205），不新起探测/轮询 */
+  @StorageProp('hermes.linkState') linkState: string = 'connecting';
   /** M175：软键盘高度（vp）——输入时隐藏底部悬浮三键，避免三键被顶到输入法上方 */
   @StorageProp('kbHeight') kbHeight: number = 0;
 
@@ -98,7 +105,7 @@ struct ConnectPage {
             resolve();
           }, 150);
         });
-        await router.replaceUrl({ url: 'pages/SessionsPage' });
+        await replaceWithFade('pages/SessionsPage');
         return;
       } catch (e) {
         this.setStatus('已保存会话失效，请重新登录', true);
@@ -159,6 +166,20 @@ struct ConnectPage {
     return false;
   }
 
+  pageTransition(): void {
+    // M221：按华为「通用应用 UX 体验标准 2.1.5.1.1 层级转场」——左右位移、优先弹簧曲线、时长 ≥200ms：
+    // push 新页整幅滑入（w→0）、旧页 -0.3w 视差；pop 当前页整幅滑回、下层页复位；全程不透明。
+    // M222：时长 350→420（用户觉得偏快）；方向随页签位置（左侧页签自左滑入、右侧页签自右滑入）
+    PageTransitionEnter({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPushX() })
+    PageTransitionExit({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPushX() })
+    PageTransitionEnter({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPopX() })
+    PageTransitionExit({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPopX() })
+  }
+
   build() {
     Stack() {
     Column() {
@@ -166,8 +187,8 @@ struct ConnectPage {
       Column() {
         // 品牌
         Column({ space: 6 }) {
-          // M68：去掉顶部对话气泡图标，品牌名改鹤觅Agent
-          Text('鹤觅Agent')
+          // M68：去掉顶部对话气泡图标，品牌名改Hermee；M217：改回中文「鹤觅」
+          Text('鹤觅')
             .fontSize(28)
             .fontWeight(FontWeight.Bold)
             .fontColor(AppTheme.textMain())
@@ -177,20 +198,36 @@ struct ConnectPage {
         }
         .margin({ top: 36, bottom: 18 })
 
-        // 服务器状态（version + 网关在线点）
+        // 服务器状态（version + 网关在线点）+ 连接状态
         if (this.statusProbed) {
-          Row({ space: 6 }) {
-            Circle({ width: 8, height: 8 }).fill(this.gatewayRunning ? '#22C55E' : AppTheme.textSub())
-            Text(this.gatewayRunning ? '网关在线' : '网关未运行')
-              .fontSize(12)
-              .fontColor(this.gatewayRunning ? '#22C55E' : AppTheme.textSub())
-            if (this.statusVersion.length > 0) {
-              Text('v' + this.statusVersion)
+          // M217：两行放进同一个 Start 对齐的 Column，指示点垂直对齐（原来两行各自居中，圆点 x 错位）
+          Column() {
+            Row({ space: 6 }) {
+              Circle({ width: 8, height: 8 }).fill(this.gatewayRunning ? '#22C55E' : AppTheme.textSub())
+              Text(this.gatewayRunning ? '网关在线' : '网关未运行')
+                .fontSize(12)
+                .fontColor(this.gatewayRunning ? '#22C55E' : AppTheme.textSub())
+              if (this.statusVersion.length > 0) {
+                Text('v' + this.statusVersion)
+                  .fontSize(12)
+                  .fontColor(AppTheme.textSub())
+              }
+            }
+            .alignItems(VerticalAlign.Center)
+            .margin({ bottom: 6 })
+            // M211：在网关状态后面/下方追加「连接状态」（只读 hermes.linkState，不改原探测）
+            Row({ space: 6 }) {
+              Circle({ width: 8, height: 8 }).fill(this.linkStateColor())
+              Text('连接状态')
                 .fontSize(12)
                 .fontColor(AppTheme.textSub())
+              Text(this.linkStateLabel())
+                .fontSize(12)
+                .fontColor(this.linkStateColor())
             }
+            .alignItems(VerticalAlign.Center)
           }
-          .alignItems(VerticalAlign.Center)
+          .alignItems(HorizontalAlign.Start)
           .margin({ bottom: 16 })
         }
 
@@ -207,6 +244,26 @@ struct ConnectPage {
               .fontSize(14)
               .fontColor(AppTheme.textSub())
               .width(40)
+            // M213：http / https 分段切换（默认 http；也可直接在地址框输入完整带 scheme 地址）
+            Row({ space: 2 }) {
+              ForEach(['http', 'https'] as Array<string>, (sc: string) => {
+                Text(sc)
+                  .fontSize(11.5)
+                  .fontWeight(this.scheme === sc ? FontWeight.Medium : FontWeight.Normal)
+                  .fontColor(this.scheme === sc ? AppTheme.onAccent() : AppTheme.textSub())
+                  .backgroundColor(this.scheme === sc ? AppTheme.accent() : Color.Transparent)
+                  .padding({ left: 7, right: 7, top: 6, bottom: 6 })
+                  .borderRadius(8)
+                  .onClick(() => {
+                    this.pickScheme(sc);
+                  })
+              }, (sc: string) => sc)
+            }
+            .padding(2)
+            .borderRadius(10)
+            .backgroundColor(AppTheme.chipBg())
+            .border({ width: 1, color: AppTheme.cardBorder() })
+            .alignItems(VerticalAlign.Center)
             TextInput({ text: this.hostText, placeholder: '192.168.1.100' })
               .enableAutoFill(false)
               .layoutWeight(1)
@@ -220,6 +277,12 @@ struct ConnectPage {
               .border({ width: 1, color: AppTheme.cardBorder() })
               .onChange((v: string) => {
                 this.hostText = v;
+                const low = v.trim().toLowerCase();
+                if (low.startsWith('https://')) {
+                  this.scheme = 'https';
+                } else if (low.startsWith('http://')) {
+                  this.scheme = 'http';
+                }
               })
           }
           .width('100%')
@@ -401,7 +464,21 @@ struct ConnectPage {
                   .border({ width: 1, color: AppTheme.cardBorder() })
                   .enabled(!this.busy)
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+                  .gesture(
+                    LongPressGesture({ repeat: false, duration: 450 })
+                      .onAction(() => {
+                        // M207：长按收藏条目只给触感反馈，不做任何实质性动作
+                        this.savedLongPressAt = Date.now();
+                        this.hapticTap();
+                      })
+                  )
                   .onClick(() => {
+                    // M207：长按松手后不触发点击连接（避免误触连接）
+                    if (Date.now() - this.savedLongPressAt < 900) {
+                      this.savedLongPressAt = 0;
+                      return;
+                    }
+                    this.hapticTap();
                     this.connectSaved(c);
                   })
                 }
@@ -469,6 +546,7 @@ struct ConnectPage {
             .fontSize(12)
             .fontColor(AppTheme.textSub())
           TextInput({ text: this.renameText, placeholder: '别名（留空则恢复显示账号 @ 地址）' })
+            .enableAutoFill(false)
             .fontSize(15)
             .fontColor(AppTheme.textMain())
             .placeholderColor(AppTheme.textSub())
@@ -551,9 +629,10 @@ struct ConnectPage {
   }
 
   // M194：已收藏条目左滑露出两枚按钮——「重命名」（蓝）+「删除」（红，与对话列表同款）
+  // M217：两枚按钮统一 60×60，间距 4、右侧留 4（与对话列表 swipeActions 一致）；原来删除钮多包一层 padding(left/right 4)+space 6 → 两钮之间 10、右边缘 4，看着不对称
   @Builder
   savedSwipeBtns(idx: number) {
-    Row({ space: 6 }) {
+    Row({ space: 4 }) {
       Column() {
         SymbolGlyph($r('sys.symbol.square_and_pencil'))
           .fontSize(16)
@@ -572,16 +651,6 @@ struct ConnectPage {
       .onClick(() => {
         this.openRename(idx);
       })
-      this.savedDelBtn(idx);
-    }
-    .height('100%')
-    .alignItems(VerticalAlign.Center)
-  }
-
-  // M70/M71：已收藏条目左滑露出的删除按钮——与对话列表的删除按钮同款（60×60 圆角 14、#DC2626、trash 图标 16 + 11 号「删除」）
-  @Builder
-  savedDelBtn(idx: number) {
-    Row({ space: 4 }) {
       Column() {
         SymbolGlyph($r('sys.symbol.trash'))
           .fontSize(16)
@@ -603,18 +672,22 @@ struct ConnectPage {
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
-    .padding({ left: 4, right: 4 })
+    .padding({ left: 4, right: 4 })   // M219：与对话页 swipeActions 一致（卡片↔按钮 4 / 两钮 4 / 右边 4）
   }
 
   /** M72：保存的完整地址 → 主机 / 端口 两格（https 保留在主机格里，避免重连被降级成 http） */
   private fillAddr(url: string): void {
     let u = url.trim();
-    let prefix = '';
-    if (u.startsWith('http://')) {
-      u = u.substring(7);
-    } else if (u.startsWith('https://')) {
+    const low = u.toLowerCase();
+    if (low.startsWith('https://')) {
+      this.scheme = 'https';
       u = u.substring(8);
-      prefix = 'https://';
+    } else if (low.startsWith('http://')) {
+      this.scheme = 'http';
+      u = u.substring(7);
+    } else {
+      // M213：旧收藏无 scheme 的 host:port 按 http 处理（不强制迁移）
+      this.scheme = 'http';
     }
     const slash = u.indexOf('/');
     if (slash >= 0) {
@@ -622,22 +695,39 @@ struct ConnectPage {
     }
     const colon = u.lastIndexOf(':');
     if (colon > 0) {
-      this.hostText = prefix + u.substring(0, colon);
+      this.hostText = u.substring(0, colon);
       this.portText = u.substring(colon + 1);
     } else {
-      this.hostText = prefix + u;
+      this.hostText = u;
       this.portText = '';
+    }
+  }
+
+  /** M213：点选 http/https 分段；若地址框里已写完整 scheme 前缀则同步替换 */
+  private pickScheme(sc: string): void {
+    this.scheme = sc;
+    const h = this.hostText.trim();
+    const low = h.toLowerCase();
+    let rest = h;
+    if (low.startsWith('https://')) {
+      rest = h.substring(8);
+    } else if (low.startsWith('http://')) {
+      rest = h.substring(7);
+    }
+    if (rest !== h) {
+      this.hostText = sc + '://' + rest;
     }
   }
 
   /** M72/M170：主机 + 端口 → 规范地址（空端口默认 9120；未写 scheme 时私网 http / 公网 https） */
   private buildServer(): string {
     let raw = this.hostText.trim();
+    const low = raw.toLowerCase();
     let scheme = '';
-    if (raw.startsWith('https://')) {
+    if (low.startsWith('https://')) {
       scheme = 'https://';
       raw = raw.substring(8);
-    } else if (raw.startsWith('http://')) {
+    } else if (low.startsWith('http://')) {
       scheme = 'http://';
       raw = raw.substring(7);
     }
@@ -648,7 +738,8 @@ struct ConnectPage {
       return '';
     }
     const p = this.portText.trim().length > 0 ? this.portText.trim() : '9120';
-    const sch = scheme.length > 0 ? scheme : (isPrivateHost(hostOf(raw)) ? 'http://' : 'https://');
+    // M213：地址框带 scheme 时以它为准，否则用分段选择（默认 http；公网 http 由 transportVerdict 拒绝提示）
+    const sch = scheme.length > 0 ? scheme : (this.scheme === 'https' ? 'https://' : 'http://');
     return normalizeServer(sch + raw + ':' + p);
   }
 
@@ -726,6 +817,8 @@ struct ConnectPage {
     }
     const cur = this.saved[idx];
     this.renameText = cur.name.length > 0 ? cur.name : '';
+    // M217：改名是本地别名，不是账号密码——先关掉系统自动填充，避免弹密码保险箱
+    this.autoFillEnabled = false;
     this.renameIdx = idx;
   }
 
@@ -764,15 +857,55 @@ struct ConnectPage {
   }
 
   /** M68：点已收藏项 → 回填三个输入框并直接连接，成功后进对话主页 */
+  /** M211：连接状态文案（hermes.linkState：ok/warn/connecting/off） */
+  private linkStateLabel(): string {
+    if (this.linkState === 'ok') {
+      return '已连接';
+    }
+    if (this.linkState === 'off') {
+      return '未连接';
+    }
+    return '连接中';
+  }
+
+  private linkStateColor(): string {
+    if (this.linkState === 'ok') {
+      return '#22C55E';
+    }
+    if (this.linkState === 'off') {
+      return '#9CA3AF';
+    }
+    return '#F59E0B';
+  }
+
+  /** M207：收藏条目长按时刻，用于屏蔽长按松手后的 onClick */
+  private savedLongPressAt: number = 0;
+  private connecting: boolean = false;
+
+  /** M207：轻触感反馈（短震；无震动能力/权限时静默失败，不影响点击） */
+  private hapticTap(): void {
+    try {
+      vibrator.startVibration({ type: 'time', duration: 12 }, { id: 0, usage: 'touch' }).catch(() => {
+      });
+    } catch (e) {
+    }
+  }
+
   private async connectSaved(c: SavedConn): Promise<void> {
-    if (this.busy) {
+    if (this.busy || this.connecting) {
       return;
     }
-    this.fillAddr(c.server);
-    this.username = c.username;
-    this.password = c.password;
-    this.probeStatus(c.server);
-    await this.doConnect();
+    // M207：独立的连接中标记——防止快速连点触发两次连接流程（不干扰 doConnect 的 busy 状态机）
+    this.connecting = true;
+    try {
+      this.fillAddr(c.server);
+      this.username = c.username;
+      this.password = c.password;
+      this.probeStatus(c.server);
+      await this.doConnect();
+    } finally {
+      this.connecting = false;
+    }
   }
 
   private async doConnect(): Promise<void> {
@@ -830,12 +963,14 @@ struct ConnectPage {
       await setUsername(this.ctx!, this.username);
       await setPassword(this.ctx!, this.password);
       resetGateway();
+      // M201：登录成功，清掉之前登出/失败遗留的灰灯状态
+      AppStorage.SetOrCreate('hermes.linkState', 'ok');
       this.setStatus('校验身份…', false);
       await client.me();
       this.setStatus('', false);
       // M172/M176：登录成功 → 拉起系统密码保险箱保存提示
       this.saveToPasswordVault();
-      await router.replaceUrl({ url: 'pages/SessionsPage' });
+      await replaceWithFade('pages/SessionsPage');
     } catch (e) {
       const err = e as Error;
       this.setStatus(err.message.length > 0 ? err.message : '连接失败', true);

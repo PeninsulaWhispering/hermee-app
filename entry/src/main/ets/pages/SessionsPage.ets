@@ -1,16 +1,19 @@
 import { VisualFx } from '../common/VisualFx';
 import { BottomTabs } from '../components/BottomTabs';
 import router from '@ohos.router';
+import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp, replaceWithFade, PageNavParams } from '../common/PageNav';
 import common from '@ohos.app.ability.common';
 import promptAction from '@ohos.promptAction';
 import { getServer, getCookie, getUsername, clearSession, getSeenCounts, setSeenCount,
   getArchivedList, setArchivedList, getSidebarView } from '../common/Prefs';
-import { ApiClient } from '../net/HttpClient';
+import { ApiClient, FsEntry } from '../net/HttpClient';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { Gateway } from '../net/Gateway';
 import { ensureGateway, getGateway, getLastPick, resetGateway, getCachedSessions, setCachedSessions, clearCachedSessions } from '../store/AppSession';
 import { SessionInfo } from '../model/Types';
 import { AppTheme } from '../common/AppTheme';
 import { takePendingJump } from '../../entryability/EntryAbility';
+import { curves } from '@kit.ArkUI';
 
 /** M7批C 第 7 项：超 N 天归入「更早的会话」折叠行（纯客户端分组，不改服务端数据） */
 const FOLDER_DAYS = 5;
@@ -46,11 +49,24 @@ struct SessionsPage {
   @State account: string = '';
   @State refreshing: boolean = false;
   @State pendingDeleteId: string = '';   // 删除确认弹窗目标（''=未显示）
+  @State multiDeleteConfirm: boolean = false;  // M217：多选批量删除二次确认弹窗
   @State pendingDeleteTitle: string = '';
   // M7批C 第 1 项：顶部搜索（覆盖文件夹内；有词时结果平铺）
   @State searchText: string = '';
   // M18：筛选（对齐 dsh-go：全部 / 运行中 / 未读）
   @State filter: string = 'all';
+  // M206：空白区域左右滑动循环筛选（全部 → 运行中 → 未读 → 全部；反向逆序）
+  /** 最近一次触摸落在会话行（/文件夹行/归档行）上的时刻——行起手的手势（左滑行操作等）不触发筛选切换 */
+  private rowTouchMs: number = 0;
+  private panFromRow: boolean = false;
+  // M216：对话主页右上角文件树面板（网关 /api/fs/list + /api/fs/default-cwd，同桌面端文件树数据源）
+  @State showFiles: boolean = false;
+  @State fileRoot: string = '';
+  @State fileLoading: boolean = false;
+  @State fileError: string = '';
+  @State fsRows: Array<FsRow> = [];
+  private fsCache: Map<string, Array<FsEntry>> = new Map();
+  private fsExpanded: Set<string> = new Set();
   // M7批C 第 3 项：未读 map（sessionId → +N）
   @State unread: Record<string, number> = {} as Record<string, number>;
   // M7批C 第 7 项：文件夹展开态（内存态）
@@ -96,7 +112,16 @@ struct SessionsPage {
   async aboutToAppear(): Promise<void> {
     this.ctx = getContext(this) as common.Context;
     const server = await getServer(this.ctx);
-    const cookie = await getCookie(this.ctx);
+    let cookie = await getCookie(this.ctx);
+    if (cookie.length === 0) {
+      // M201：切页瞬间系统资产存储偶发读空 → 200ms 后重读一次，避免误判已登出（灰灯 + 「已断开」闪现）
+      await new Promise<void>((resolve) => {
+        setTimeout(() => {
+          resolve();
+        }, 200);
+      });
+      cookie = await getCookie(this.ctx);
+    }
     this.account = await getUsername(this.ctx);
     this.serverLabel = server.replace('http://', '');
     this.client = new ApiClient(server, cookie);
@@ -119,6 +144,14 @@ struct SessionsPage {
     }
     await this.loadArchived();
     this.failStreak = 0;
+    this.failSince = 0;
+    // M201：切页重建时 AppStorage 里可能残留上次的 'off'（旧页面失败/登出遗留）——
+    // 未确认真断网前先回到中间态「connecting」，由本页首次探测结果再定绿/灰
+    if (this.link === 'off' || this.link === 'connecting') {
+      this.link = 'connecting';
+      AppStorage.SetOrCreate('hermes.linkState', 'connecting');
+    }
+    this.bootStarted = true;
     // M73：上电先用内存缓存渲染（切换底部页签回到对话时不再出现加载空白），随后静默刷新
     if (this.sessions.length === 0) {
       const cached = getCachedSessions();
@@ -154,6 +187,24 @@ struct SessionsPage {
     // M115：但列表本身静默重抓一次——否则在有会话运行中时（轮询只刷 running 不拉列表），
     //       ChatPage 新建的会话 / 别的端新建的会话要等下拉刷新才出现
     this.forceUnread = true;
+    // M201：首次进入页面时 aboutToAppear 还没装配完（异步），onPageShow 先到不要抢着拉取/起轮询
+    if (!this.bootStarted) {
+      return;
+    }
+    // M206：从对话页返回——先把刚读的会话水位按最新消息补齐并本刻清零，
+    // 再拉列表/算未读（防止回合结束消息落库延迟导致水位落后一条，退出就冒 +1）
+    if (this.lastOpenedSid.length > 0) {
+      await this.markSeenByPage(this.lastOpenedSid);
+      if (this.unread[this.lastOpenedSid] !== undefined && this.unread[this.lastOpenedSid] > 0) {
+        const nextU: Record<string, number> = {} as Record<string, number>;
+        for (const k of Object.keys(this.unread)) {
+          nextU[k] = this.unread[k];
+        }
+        nextU[this.lastOpenedSid] = 0;
+        this.unread = nextU;
+      }
+      this.lastOpenedSid = '';
+    }
     if (this.sessions.length === 0) {
       await this.load(true);
       await this.refreshLive();
@@ -234,9 +285,31 @@ struct SessionsPage {
         this.sessions = next;
         setCachedSessions(this.sessions);
       }
+      this.liveFail = 0;
       this.syncBreath();
     } catch (e) {
-      // 网关不可达时保留原有 running 状态
+      // M199：断网/网关不可达——原来直接保留 running，呼吸灯常亮不灭；
+      // 连续 2 次查不到 live 状态就按「已停止」收态（重连后 refreshLive 会按网关快照校准回来）
+      this.liveFail++;
+      if (this.liveFail >= 2) {
+        let changed = false;
+        const next: Array<SessionInfo> = [];
+        for (const s of this.sessions) {
+          if (s.running) {
+            changed = true;
+          }
+          next.push({
+            sessionId: s.sessionId, title: s.title, preview: s.preview, running: false,
+            lastActiveAt: s.lastActiveAt, messageCount: s.messageCount, pinned: s.pinned
+          } as SessionInfo);
+        }
+        this.runMiss = {} as Record<string, number>;
+        if (changed) {
+          this.sessions = next;
+          setCachedSessions(this.sessions);
+        }
+        this.syncBreath();
+      }
     }
   }
 
@@ -244,11 +317,12 @@ struct SessionsPage {
   private startPolling(): void {
     this.stopPolling();
     this.polling = true;
-    this.pollLoop();
+    const gen = this.pollGen;
+    this.pollLoop(gen);
   }
 
-  private async pollLoop(): Promise<void> {
-    if (!this.polling) {
+  private async pollLoop(gen: number): Promise<void> {
+    if (!this.polling || gen !== this.pollGen) {
       return;
     }
     if (!this.heatOpen && !this.selectMode && this.serverLabel.length > 0) {
@@ -266,13 +340,13 @@ struct SessionsPage {
         await this.refreshLive();
       }
     }
-    if (!this.polling) {
+    if (!this.polling || gen !== this.pollGen) {
       return;
     }
     const delay = this.anyRunning() ? 1500 : 5000;
     this.pollTimer = setTimeout(() => {
       this.pollTimer = -1;
-      this.pollLoop();
+      this.pollLoop(gen);
     }, delay);
   }
 
@@ -287,6 +361,7 @@ struct SessionsPage {
 
   private stopPolling(): void {
     this.polling = false;
+    this.pollGen++;
     if (this.pollTimer >= 0) {
       clearTimeout(this.pollTimer);
       this.pollTimer = -1;
@@ -343,12 +418,45 @@ struct SessionsPage {
   }
 
   /** 筛选胶囊数据（含计数） */
+  /** M206：按方向循环筛选 key（复用现有 filter 状态与过滤逻辑；dir=+1 下一项 / -1 上一项） */
+  private cycleFilter(dir: number): void {
+    const order: Array<string> = ['all', 'running', 'unread'];
+    const cur = order.indexOf(this.filter);
+    const base = cur < 0 ? 0 : cur;
+    const next = ((base + dir) % order.length + order.length) % order.length;
+    if (order[next] !== this.filter) {
+      this.filter = order[next];
+    }
+  }
+
+  /** M206：空白区横滑手势结束判定——阈值 60vp、明显偏水平才切，且排除行上起手的滑动 */
+  private onBlankSwipeEnd(e: GestureEvent): void {
+    if (this.panFromRow) {
+      this.panFromRow = false;
+      return;
+    }
+    const dx = e.offsetX;
+    const dy = e.offsetY;
+    if (Math.abs(dx) < 60) {
+      return;
+    }
+    if (Math.abs(dx) < Math.abs(dy) * 1.5) {
+      return;
+    }
+    this.cycleFilter(dx < 0 ? 1 : -1);
+  }
+
   private filterChips(): Array<FilterChip> {
     let run = 0;
     let unreadSum = 0;
     let total = 0;
+    // M217：计数跟随搜索词（原来搜索过滤后胶囊仍显示全量数字）
+    const q = this.searchText.trim().toLowerCase();
     for (const s of this.sessions) {
       if (this.isArchivedId(s.sessionId)) {
+        continue;
+      }
+      if (q.length > 0 && !this.matchesSearch(s, q)) {
         continue;
       }
       total++;
@@ -384,6 +492,58 @@ struct SessionsPage {
       return this.unreadOf(s) > 0;
     }
     return true;
+  }
+
+  pageTransition(): void {
+    // M221：按华为「通用应用 UX 体验标准 2.1.5.1.1 层级转场」——左右位移、优先弹簧曲线、时长 ≥200ms：
+    // push 新页整幅滑入（w→0）、旧页 -0.3w 视差；pop 当前页整幅滑回、下层页复位；全程不透明。
+    // M222：时长 350→420（用户觉得偏快）；方向随页签位置（左侧页签自左滑入、右侧页签自右滑入）
+    PageTransitionEnter({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPushX() })
+    PageTransitionExit({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPushX() })
+    PageTransitionEnter({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPopX() })
+    PageTransitionExit({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPopX() })
+  }
+
+  /** M217：系统返回键先关本页自绘弹层/退出多选（原来直接退出 App 到桌面） */
+  onBackPress(): boolean {
+    if (this.multiDeleteConfirm) {
+      this.multiDeleteConfirm = false;
+      return true;
+    }
+    if (this.showFiles) {
+      this.showFiles = false;
+      return true;
+    }
+    if (this.menuSid.length > 0) {
+      this.menuSid = '';
+      return true;
+    }
+    if (this.pendingDeleteId.length > 0) {
+      this.pendingDeleteId = '';
+      return true;
+    }
+    if (this.renameId.length > 0) {
+      this.renameId = '';
+      return true;
+    }
+    if (this.selectMode) {
+      this.selectMode = false;
+      this.selectedIds = [];
+      return true;
+    }
+    if (this.heatOpen) {
+      this.heatOpen = false;
+      return true;
+    }
+    if (this.searchText.length > 0) {
+      this.searchText = '';
+      return true;
+    }
+    return false;
   }
 
   build() {
@@ -427,24 +587,27 @@ struct SessionsPage {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
         .padding({ left: 4 })
-        Button() {
-          SymbolGlyph($r('sys.symbol.plus'))
-            .fontSize(20)
-            .fontColor([this.cOnAccent()])
-            .fontWeight(FontWeight.Medium)
-        }
-        .height(36)
-        .width(36)
-        .type(ButtonType.Circle)
-        .backgroundColor(this.cAccent())
-        .opacity(this.loggedOut ? 0.4 : 1)
-        .onClick(() => {
-          if (this.loggedOut) {
-            promptAction.showToast({ message: '需要登录后使用', duration: 1800 });
-            return;
+        Row({ space: 8 }) {
+          // M216：展开文件树面板（只读浏览网关工作目录）
+          Button() {
+            SymbolGlyph($r('sys.symbol.folder'))
+              .fontSize(22)
+              .fontColor([this.cAccent()])
           }
-          this.newSession();
-        })
+          .height(40)
+          .width(40)
+          .type(ButtonType.Circle)
+          .backgroundColor(this.cChipBg())
+          .opacity(this.loggedOut ? 0.4 : 1)
+          .onClick(() => {
+            if (this.loggedOut) {
+              promptAction.showToast({ message: '需要登录后使用', duration: 1800 });
+              return;
+            }
+            this.openFiles();
+          })
+        }
+        .alignItems(VerticalAlign.Center)
       }
       .width('100%')
       .constraintSize({ maxWidth: 640 })
@@ -454,10 +617,10 @@ struct SessionsPage {
       .systemMaterial(VisualFx.barMaterial())
         .backgroundBlurStyle(VisualFx.barBlur())
 
-      // 搜索框：与列表卡片同一容器宽度（14 vp 边距 / 宽屏 640 居中）
-      Row() {
+      // M217：搜索框缩短 + 新建对话「＋」移到搜索框右侧（原顶栏右侧）
+      Row({ space: 8 }) {
         TextInput({ text: this.searchText, placeholder: '搜索对话…' })
-          .width('100%')
+          .layoutWeight(1)
           .height(38)
           .fontSize(14 * this.fontScale)
           .backgroundColor(this.cCard())
@@ -469,10 +632,47 @@ struct SessionsPage {
           .onChange((v: string) => {
             this.searchText = v;
           })
+        // M217：有搜索词时给一个清空按钮（原来只能手工删字）
+        if (this.searchText.length > 0) {
+          Button() {
+            SymbolGlyph($r('sys.symbol.xmark'))
+              .fontSize(20)
+              .fontColor([this.cMain()])
+          }
+          .height(38)
+          .width(38)
+          .type(ButtonType.Circle)
+          // M223b：底色比 cChipBg 加深一档（浅色 #D2D8E2 / 深色 #343E4E），在浅底上与页面对比更清楚
+          .backgroundColor(this.dark ? '#343E4E' : '#D2D8E2')
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+          .onClick(() => {
+            this.searchText = '';
+          })
+        }
+        Button() {
+          SymbolGlyph($r('sys.symbol.plus'))
+            .fontSize(20)
+            .fontColor([this.cOnAccent()])
+            .fontWeight(FontWeight.Medium)
+        }
+        .height(38)
+        .width(38)
+        .type(ButtonType.Circle)
+        .backgroundColor(this.cAccent())
+        .opacity(this.loggedOut ? 0.4 : 1)
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+        .onClick(() => {
+          if (this.loggedOut) {
+            promptAction.showToast({ message: '需要登录后使用', duration: 1800 });
+            return;
+          }
+          this.newSession();
+        })
       }
       .width('100%')
       .constraintSize({ maxWidth: 640 })
       .padding({ left: 14, right: 14, top: 8, bottom: 4 })
+      .alignItems(VerticalAlign.Center)
 
       // 筛选胶囊：全部 / 运行中 / 未读
       Row({ space: 8 }) {
@@ -494,6 +694,9 @@ struct SessionsPage {
       .constraintSize({ maxWidth: 640 })
       .padding({ left: 14, right: 14, top: 4, bottom: 4 })
 
+      // M222：内容区包一层容器承载左右滑切筛选手势——原来挂在 List/空态 Column 上，
+      // 列表内容不满一屏（如「运行中」只有 1 条）时 List 不滚动、手势收不到，卡在「运行中」切不动
+      Column() {
       if (this.loggedOut) {
         Column() {
           SymbolGlyph($r('sys.symbol.ellipsis_bubble'))
@@ -510,7 +713,7 @@ struct SessionsPage {
             .padding({ left: 26, right: 26 })
             .margin({ top: 16 })
             .onClick(() => {
-              router.replaceUrl({ url: 'pages/ConnectPage', params: { manual: true } });
+              replaceWithFade('pages/ConnectPage', { manual: true } as PageNavParams);
             })
         }
         .width('100%')
@@ -580,6 +783,7 @@ struct SessionsPage {
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
+
       } else if (this.displayRows().length === 0) {
         // 筛选后无结果（搜索已清空或仅按胶囊筛）
         Column() {
@@ -603,6 +807,7 @@ struct SessionsPage {
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
+
       } else {
         Refresh({ refreshing: this.refreshing }) {
           List() {
@@ -623,6 +828,12 @@ struct SessionsPage {
                   }
                 }
                 .width('100%')
+                // M206：记录触摸起于会话行——行上的横滑（左滑操作）不参与空白区滑动切筛选
+                .onTouch((ev: TouchEvent) => {
+                  if (ev.type === TouchType.Down) {
+                    this.rowTouchMs = Date.now();
+                  }
+                })
               }
               // M7批C 第 2 项：左滑删除（文件夹行不给滑动）；M40：归档子行左滑给「恢复」
               // 真机修复：end 必须传 builder 引用（SwipeActionItem.builder），
@@ -666,6 +877,18 @@ struct SessionsPage {
         })
         .layoutWeight(1)
       }
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .parallelGesture(
+        PanGesture({ direction: PanDirection.Horizontal, distance: 60 })
+          .onActionStart(() => {
+            this.panFromRow = Date.now() - this.rowTouchMs < 800;
+          })
+          .onActionEnd((e: GestureEvent) => {
+            this.onBlankSwipeEnd(e);
+          })
+      )
       // M19：多选操作栏
       if (this.selectMode) {
         Row({ space: 10 }) {
@@ -692,7 +915,8 @@ struct SessionsPage {
             .enabled(this.selectedIds.length > 0)
             .opacity(this.selectedIds.length > 0 ? 1 : 0.5)
             .onClick(() => {
-              this.deleteSelected();
+              // M217：批量删除先弹二次确认（原来点了立即删，不可恢复）
+              this.multiDeleteConfirm = true;
             })
         }
         .width('100%')
@@ -899,6 +1123,66 @@ struct SessionsPage {
       })
     }
 
+    // M217：多选批量删除二次确认弹窗（样式同单条删除确认）
+    if (this.multiDeleteConfirm) {
+      Column() {
+        Column({ space: 8 }) {
+          Text('删除会话')
+            .fontSize(17)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.cMain())
+          Text('确定删除选中的 ' + this.selectedIds.length + ' 个会话吗？删除后不可恢复。')
+            .fontSize(14 * this.fontScale)
+            .fontColor(this.cSub())
+            .lineHeight(20)
+          Row({ space: 10 }) {
+            Button('取消')
+              .fontSize(15)
+              .fontColor(this.dark ? '#D1D5DB' : '#374151')
+              .backgroundColor(this.dark ? '#2A3142' : '#EEF0F3')
+              .layoutWeight(1)
+              .height(42)
+              .borderRadius(21)
+              .onClick(() => {
+                this.multiDeleteConfirm = false;
+              })
+            Button('删除')
+              .fontSize(15)
+              .fontColor('#FFFFFF')
+              .backgroundColor('#DC2626')
+              .layoutWeight(1)
+              .height(42)
+              .borderRadius(21)
+              .onClick(() => {
+                this.multiDeleteConfirm = false;
+                this.deleteSelected();
+              })
+          }
+          .width('100%')
+          .margin({ top: 8 })
+        }
+        .padding(20)
+        .width('84%')
+        .constraintSize({ maxWidth: 420 })
+        .borderRadius(18)
+        .backgroundColor(this.cCard())
+        .border({ width: 1, color: this.cBorder() })
+        .shadow({ radius: 16, color: this.dark ? '#00000066' : '#00000026', offsetY: 4 })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+        .onClick(() => {
+          // 拦截冒泡：点卡片内部不关闭
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(this.dark ? '#88000000' : '#66000000')
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .onClick(() => {
+        this.multiDeleteConfirm = false;
+      })
+    }
+
     // M35：底部悬浮三键（覆盖在内容之上，玻璃透出列表）；M39：多选模式下让位给底部批量操作栏
     // M190：键盘弹出（搜索/重命名）时隐藏三键，避免被顶到输入法上方（同 M175 连接页）
     if (!this.selectMode && this.kbHeight <= 0) {
@@ -948,6 +1232,8 @@ struct SessionsPage {
         .padding({ left: 10, right: 10, bottom: this.sysBottom() + 10 })
         .borderRadius({ topLeft: 22, topRight: 22 })
         .backgroundColor(this.cCard())
+        // M209：长按菜单半模态大面板 → ULTRA_THICK（不支持设备自动回退普通卡片底色）
+        .systemMaterial(VisualFx.popupMaterial(true))
         .border({ width: { top: 1, left: 1, right: 1 }, color: this.cBorder() })
         .shadow({ radius: 24, color: this.dark ? '#B3000000' : '#33000000', offsetY: -4 })
         .width('100%')
@@ -969,9 +1255,241 @@ struct SessionsPage {
         this.menuSid = '';
       })
     }
+    // M216：文件树侧滑面板（右侧抽屉 + 暗色遮罩）
+    if (this.showFiles) {
+      Row() {
+        Column() {
+          Row({ space: 8 }) {
+            SymbolGlyph($r('sys.symbol.folder'))
+              .fontSize(18)
+              .fontColor([this.cAccent()])
+            Column({ space: 2 }) {
+              Text('文件')
+                .fontSize(16 * this.fontScale)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.cMain())
+              Text(this.fileRoot.length > 0 ? this.fileRoot : '网关工作目录')
+                .fontSize(11 * this.fontScale)
+                .fontColor(this.cSub())
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            Row() {
+              SymbolGlyph($r('sys.symbol.xmark'))
+                .fontSize(16)
+                .fontColor([this.cSub()])
+            }
+            .width(36)
+            .height(36)
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+            .borderRadius(18)
+            .backgroundColor(this.cChipBg())
+            .onClick(() => {
+              this.showFiles = false;
+            })
+          }
+          .width('100%')
+          .padding({ left: 14, right: 12, top: this.sysTop() + 10, bottom: 10 })
+          .alignItems(VerticalAlign.Center)
+
+          if (this.fileLoading) {
+            Column() {
+              LoadingProgress().width(30).height(30)
+              Text('读取目录…').fontSize(13 * this.fontScale).fontColor(this.cSub()).margin({ top: 8 })
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .justifyContent(FlexAlign.Center)
+          } else if (this.fileError.length > 0) {
+            Column({ space: 10 }) {
+              Text(this.fileError)
+                .fontSize(13 * this.fontScale)
+                .fontColor(this.dark ? '#F87171' : '#DC2626')
+                .textAlign(TextAlign.Center)
+                .width('86%')
+              Text('重试')
+                .fontSize(14 * this.fontScale)
+                .fontColor(this.cAccent())
+                .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+                .borderRadius(12)
+                .backgroundColor(this.cChipBg())
+                .onClick(() => {
+                  this.openFiles();
+                })
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .justifyContent(FlexAlign.Center)
+          } else if (this.fsRows.length === 0) {
+            Column() {
+              Text('目录为空').fontSize(13 * this.fontScale).fontColor(this.cSub())
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .justifyContent(FlexAlign.Center)
+          } else {
+            List() {
+              ForEach(this.fsRows, (row: FsRow) => {
+                ListItem() {
+                  Row({ space: 6 }) {
+                    if (row.isDir) {
+                      SymbolGlyph(row.expanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
+                        .fontSize(13)
+                        .fontColor([this.cSub()])
+                    } else {
+                      Text('')
+                        .width(13)
+                    }
+                    SymbolGlyph(row.isDir ? $r('sys.symbol.folder') : $r('sys.symbol.doc_text_on_doc_text'))
+                      .fontSize(16)
+                      .fontColor([row.isDir ? this.cAccent() : this.cSub()])
+                    Text(row.name)
+                      .fontSize(13.5 * this.fontScale)
+                      .fontColor(this.cMain())
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .layoutWeight(1)
+                    if (!row.isDir) {
+                      Text('复制路径')
+                        .fontSize(10 * this.fontScale)
+                        .fontColor(this.cSub())
+                    }
+                  }
+                  .width('100%')
+                  .height(40)
+                  .padding({ left: 14 + row.depth * 16, right: 12 })
+                  .alignItems(VerticalAlign.Center)
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+                  .onClick(() => {
+                    this.onFsRowClick(row);
+                  })
+                }
+              }, (row: FsRow) => row.key + '-' + (row.expanded ? 'e' : 'c') + '-' + (this.dark ? 'D' : 'L'))
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .padding({ bottom: this.sysBottom() + 12 })
+            .scrollBar(BarState.Off)
+            .edgeEffect(EdgeEffect.Spring)
+          }
+        }
+        .width('82%')
+        .constraintSize({ maxWidth: 380 })
+        .height('100%')
+        .backgroundColor(this.cCard())
+        .borderRadius({ topLeft: 18, bottomLeft: 18 })
+        .shadow({ radius: 20, color: this.dark ? '#B3000000' : '#33000000', offsetX: -4 })
+        .onClick(() => {
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.End)
+      .backgroundColor('#00000066')
+      .onClick(() => {
+        this.showFiles = false;
+      })
+    }
     }
     .width('100%')
     .height('100%')
+  
+  }
+
+  /** M216：打开文件树面板——先取默认工作目录，再列其直接子项 */
+  private async openFiles(): Promise<void> {
+    if (this.client === null) {
+      return;
+    }
+    this.showFiles = true;
+    this.fileLoading = true;
+    this.fileError = '';
+    this.fsRows = [];
+    this.fsCache.clear();
+    this.fsExpanded.clear();
+    try {
+      const root = await this.client.fsDefaultCwd();
+      if (root.length === 0) {
+        this.fileError = '无法获取网关工作目录';
+        return;
+      }
+      this.fileRoot = root;
+      const res = await this.client.fsList(root);
+      if (res.error.length > 0) {
+        this.fileError = '读取目录失败：' + res.error;
+        return;
+      }
+      this.fsCache.set(root, res.entries);
+      this.rebuildFsRows(root);
+    } catch (e) {
+      const err = e as Error;
+      this.fileError = err.message.length > 0 ? err.message : '读取目录失败';
+    } finally {
+      this.fileLoading = false;
+    }
+  }
+
+  /** M216：把已加载的目录缓存按展开状态压平成可见行列表 */
+  private rebuildFsRows(root: string): void {
+    const out: Array<FsRow> = [];
+    const walk = (dir: string, depth: number): void => {
+      const entries = this.fsCache.get(dir);
+      if (entries === undefined) {
+        return;
+      }
+      for (const e of entries) {
+        const exp = this.fsExpanded.has(e.path);
+        out.push({ key: e.path, name: e.name, path: e.path, isDir: e.isDirectory, depth: depth, expanded: exp } as FsRow);
+        if (e.isDirectory && exp) {
+          walk(e.path, depth + 1);
+        }
+      }
+    };
+    walk(root, 0);
+    this.fsRows = out;
+  }
+
+  /** M216：目录点击 = 展开/折叠（首次展开懒加载子项）；文件点击 = 复制完整路径 */
+  private async onFsRowClick(row: FsRow): Promise<void> {
+    if (!row.isDir) {
+      try {
+        const data = pasteboard.createPlainTextData(row.path);
+        pasteboard.getSystemPasteboard().setData(data, () => {
+        });
+        promptAction.showToast({ message: '已复制路径', duration: 1500 });
+      } catch (e) {
+        promptAction.showToast({ message: '复制失败', duration: 1500 });
+      }
+      return;
+    }
+    if (this.fsExpanded.has(row.path)) {
+      this.fsExpanded.delete(row.path);
+      this.rebuildFsRows(this.fileRoot);
+      return;
+    }
+    if (!this.fsCache.has(row.path)) {
+      if (this.client === null) {
+        return;
+      }
+      try {
+        const res = await this.client.fsList(row.path);
+        if (res.error.length > 0) {
+          promptAction.showToast({ message: '读取目录失败：' + res.error, duration: 2000 });
+          return;
+        }
+        this.fsCache.set(row.path, res.entries);
+      } catch (e) {
+        const err = e as Error;
+        promptAction.showToast({ message: err.message.length > 0 ? err.message : '读取目录失败', duration: 2000 });
+        return;
+      }
+    }
+    this.fsExpanded.add(row.path);
+    this.rebuildFsRows(this.fileRoot);
   }
 
   /** 全屏沉浸：状态栏避让（vp） */
@@ -1281,6 +1799,16 @@ struct SessionsPage {
   @Builder
   folderChildRow(s: SessionInfo, last: boolean) {
     Row({ space: 10 }) {
+      // M220：多选模式下与普通行一致显示勾选框（原来只靠点击切换、界面无勾选框 → 像「选不中」）
+      if (this.selectMode) {
+        Checkbox({ name: s.sessionId })
+          .select(this.selectedIds.indexOf(s.sessionId) >= 0)
+          .selectedColor(AppTheme.checkFill())
+          .unselectedColor(AppTheme.checkOutline())
+          .width(22)
+          .height(22)
+          .hitTestBehavior(HitTestMode.None)
+      }
       Row() {
         Text(s.title.length > 0 ? s.title.substring(0, 1) : '#')
           .fontSize(14)
@@ -1371,7 +1899,8 @@ struct SessionsPage {
       if (this.selectMode) {
         Checkbox({ name: s.sessionId })
           .select(this.selectedIds.indexOf(s.sessionId) >= 0)
-          .selectedColor(this.cAccent())
+          .selectedColor(AppTheme.checkFill())
+          .unselectedColor(AppTheme.checkOutline())
           .width(22)
           .height(22)
           .hitTestBehavior(HitTestMode.None)
@@ -1616,6 +2145,7 @@ struct SessionsPage {
 
   /** 打开会话：未读清零落盘 → 进 ChatPage */
   private async openSession(s: SessionInfo): Promise<void> {
+    this.lastOpenedSid = s.sessionId;
     if (this.ctx !== null) {
       // M194：水位写「最大行 id」而不是 message_count——原来写小整数会让下一次未读计算掉进旧值迁移分支，
       // 每次打开会话都把未读水位打回原形、本次/下次都不报未读
@@ -1987,10 +2517,20 @@ struct SessionsPage {
   private pollTimer: number = -1;
   // M115：上次列表全量静默重抓时间（运行中快轮询时限速，避免 1.5s 一拉）
   private lastListAt: number = 0;
+  /** M206：刚从对话页返回的会话 id——回到主页先补齐它的已读水位再算未读，避免「已读退出又 +1」 */
+  private lastOpenedSid: string = '';
   // M43：连接灯连续失败计数
   private failStreak: number = 0;
+  /** M201：首次失败时间戳——连续失败还需持续 ≥6s 才判灰，切页/瞬时抖动不误报 */
+  private failSince: number = 0;
+  /** M201：轮询代际号——防止 onPageShow/aboutToAppear 双启动产生两条轮询链 */
+  private pollGen: number = 0;
+  /** M201：aboutToAppear 已完成首次装配（onPageShow 早于它时不要重复拉取/启动轮询） */
+  private bootStarted: boolean = false;
   // M62：running 粘性缺报计数（连续 miss>=2 才退出运行中）
   private runMiss: Record<string, number> = {} as Record<string, number>;
+  /** M199：refreshLive 连续失败计数——断网时清掉运行中呼吸灯（不再保留旧 running 卡住） */
+  private liveFail: number = 0;
   // M73：未读重算节流（时间 + 各会话上次计算时的 messageCount）
   private unreadAt: number = 0;
   private forceUnread: boolean = true;
@@ -2245,12 +2785,18 @@ struct SessionsPage {
     if (ok) {
       const recovering = this.link === 'off' || this.failStreak > 0;
       this.failStreak = 0;
+      this.failSince = 0;
       const nl = recovering ? 'warn' : 'ok';
       this.link = nl;
       AppStorage.SetOrCreate('hermes.linkState', nl);
     } else {
+      if (this.failStreak === 0) {
+        this.failSince = Date.now();
+      }
       this.failStreak++;
-      const nl = this.failStreak >= 2 ? 'off' : 'warn';
+      // M201：连续 2 次失败且已持续 ≥6s 才判「已断开」灰灯；切页/瞬时抖动只显示中间态
+      const sustained = this.failSince > 0 && Date.now() - this.failSince >= 6000;
+      const nl = (this.failStreak >= 2 && sustained) ? 'off' : 'warn';
       this.link = nl;
       AppStorage.SetOrCreate('hermes.linkState', nl);
     }
@@ -2322,7 +2868,7 @@ struct SessionsPage {
   private async logout(): Promise<void> {
     resetGateway();
     await clearSession(this.ctx!);
-    await router.replaceUrl({ url: 'pages/ConnectPage' });
+    await replaceWithFade('pages/ConnectPage');
   }
 }
 interface ChatParams {
@@ -2331,6 +2877,15 @@ interface ChatParams {
 }
 
 /** 筛选胶囊（全部 / 运行中 / 未读） */
+interface FsRow {
+  key: string;
+  name: string;
+  path: string;
+  isDir: boolean;
+  depth: number;
+  expanded: boolean;
+}
+
 interface FilterChip {
   key: string;
   label: string;

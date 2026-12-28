@@ -1,5 +1,6 @@
 import common from '@ohos.app.ability.common';
 import router from '@ohos.router';
+import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp, replaceWithFade, PageNavParams } from '../common/PageNav';
 import promptAction from '@ohos.promptAction';
 import { VisualFx } from '../common/VisualFx';
 import { getServer, getUsername, clearSession, getCookie } from '../common/Prefs';
@@ -7,6 +8,8 @@ import { resetGateway, clearCachedSessions } from '../store/AppSession';
 import { AuthManager } from '../net/AuthManager';
 import { setBgTurnActive } from '../common/BgTask';
 import { AppTheme } from '../common/AppTheme';
+import { ApiClient } from '../net/HttpClient';
+import { curves } from '@kit.ArkUI';
 
 /**
  * M194：连接二级页（设置 → 连接 进入）。
@@ -23,6 +26,13 @@ struct ConnectionPage {
   @State serverLabel: string = '';
   @State account: string = '';
   @State confirmLogout: boolean = false;
+  // M199：真实在线状态（断网时不能拿旧 cookie 当「已登录」展示；定时探测恢复后自动回到已登录）
+  // M217：状态缓存到 AppStorage——进页面先用上次结果，不再每次进来都重新探测/闪「检测中…」；只有从未探测过才探一次
+  // M217b：缓存可能是断网时写下的 false → 先用会话页实时 WS 的 hermes.linkState 校正首帧（'ok' 算在线）
+  @State probing: boolean = AppStorage.Get<boolean>('hermes.connProbed') !== true;
+  @State online: boolean = AppStorage.Get<boolean>('hermes.connOnline') === true
+    || (AppStorage.Get<string>('hermes.linkState') ?? '') === 'ok';
+  private probeTimer: number = -1;
   private ctx: common.Context | null = null;
   @StorageProp('themeTick') @Watch('onThemeTick') themeTick: number = 0;
 
@@ -42,14 +52,99 @@ struct ConnectionPage {
     this.dark = AppTheme.isDark();
     this.fontScale = AppTheme.fontScale();
     this.acc = AppTheme.accent();
-    await this.refreshState();
+    await this.loadLocalState();
+    if (this.probing) {
+      await this.probeOnline();
+    } else {
+      // M217：进页不闪「检测中…」，但 0.8s 后静默校准一次（有缓存值时不改文案，只在真变时切换）
+      setTimeout(() => {
+        this.probeOnline();
+      }, 800);
+    }
+    this.startProbeLoop();
   }
 
   async onPageShow(): Promise<void> {
-    await this.refreshState();
+    // M217：切回本页只刷新本地字段（账号/服务器），不重新探测，状态沿用缓存
+    await this.loadLocalState();
+    this.startProbeLoop();
   }
 
-  private async refreshState(): Promise<void> {
+  onPageHide(): void {
+    this.stopProbeLoop();
+  }
+
+  aboutToDisappear(): void {
+    this.stopProbeLoop();
+  }
+
+  /** M199：页面可见时每 5s 探一次服务器可达性——断网显示离线，恢复后自动回到已登录 */
+  private startProbeLoop(): void {
+    if (this.probeTimer >= 0) {
+      return;
+    }
+    this.probeTimer = setInterval(() => {
+      this.probeOnline();
+    }, 5000);
+  }
+
+  private stopProbeLoop(): void {
+    if (this.probeTimer >= 0) {
+      clearInterval(this.probeTimer);
+      this.probeTimer = -1;
+    }
+  }
+
+  private async probeOnline(): Promise<void> {
+    if (this.ctx === null || this.loggedOut) {
+      this.online = false;
+      this.probing = false;
+      AppStorage.SetOrCreate('hermes.connOnline', false);
+      AppStorage.SetOrCreate('hermes.connProbed', true);
+      return;
+    }
+    const server = await getServer(this.ctx);
+    if (server.length === 0) {
+      this.online = false;
+      this.probing = false;
+      AppStorage.SetOrCreate('hermes.connOnline', false);
+      AppStorage.SetOrCreate('hermes.connProbed', true);
+      return;
+    }
+    try {
+      const c = new ApiClient(server, '');
+      const st = await c.status(4000);
+      this.online = st.ok;
+    } catch (e) {
+      this.online = false;
+    }
+    this.probing = false;
+    AppStorage.SetOrCreate('hermes.connOnline', this.online);
+    AppStorage.SetOrCreate('hermes.connProbed', true);
+  }
+
+  private statusLabel(): string {
+    if (this.loggedOut) {
+      return '已断开连接，请登录';
+    }
+    if (this.probing && !this.online) {
+      return '检测中…';
+    }
+    return this.online ? '已登录' : '未连接（网络不可用）';
+  }
+
+  private statusColor(): string {
+    if (this.loggedOut) {
+      return '#FF9F0A';
+    }
+    if (this.online) {
+      return '#22C55E';
+    }
+    return this.probing ? this.cSub() : '#FF9F0A';
+  }
+
+  /** M217：只刷新本地字段（登录态 / 服务器 / 账号），不发起网络探测 */
+  private async loadLocalState(): Promise<void> {
     if (this.ctx === null) {
       return;
     }
@@ -57,6 +152,10 @@ struct ConnectionPage {
     this.loggedOut = ck.length === 0;
     this.serverLabel = (await getServer(this.ctx)).replace('http://', '').replace('https://', '');
     this.account = await getUsername(this.ctx);
+    if (this.loggedOut) {
+      this.online = false;
+      this.probing = false;
+    }
   }
 
   private cMain(): string {
@@ -97,7 +196,9 @@ struct ConnectionPage {
       // 长时任务释放失败不阻塞
     }
     AppStorage.SetOrCreate('hermes.linkState', 'off');
-    await router.replaceUrl({ url: 'pages/ConnectPage' });
+    AppStorage.SetOrCreate('hermes.connOnline', false);
+    AppStorage.SetOrCreate('hermes.connProbed', false);
+    await replaceWithFade('pages/ConnectPage');
   }
 
   private sysTop(): number {
@@ -108,6 +209,20 @@ struct ConnectionPage {
   private sysBottom(): number {
     const h = AppStorage.get<number>('navBarHeight');
     return h !== undefined ? h : 0;
+  }
+
+  pageTransition(): void {
+    // M221：按华为「通用应用 UX 体验标准 2.1.5.1.1 层级转场」——左右位移、优先弹簧曲线、时长 ≥200ms：
+    // push 新页整幅滑入（w→0）、旧页 -0.3w 视差；pop 当前页整幅滑回、下层页复位；全程不透明。
+    // M222：时长 350→420（用户觉得偏快）；方向随页签位置（左侧页签自左滑入、右侧页签自右滑入）
+    PageTransitionEnter({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPushX() })
+    PageTransitionExit({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPushX() })
+    PageTransitionEnter({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPopX() })
+    PageTransitionExit({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPopX() })
   }
 
   build() {
@@ -145,9 +260,9 @@ struct ConnectionPage {
             Column({ space: 12 }) {
               Row() {
                 Text('状态').fontSize(14 * this.fontScale).fontColor(this.cLabel()).layoutWeight(1)
-                Text(this.loggedOut ? '已断开连接，请登录' : '已登录')
+                Text(this.statusLabel())
                   .fontSize(14 * this.fontScale)
-                  .fontColor(this.loggedOut ? '#FF9F0A' : '#22C55E')
+                  .fontColor(this.statusColor())
               }
               .width('100%')
 
@@ -187,7 +302,7 @@ struct ConnectionPage {
                   .borderRadius(22)
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
                   .onClick(() => {
-                    router.replaceUrl({ url: 'pages/ConnectPage', params: { manual: true } });
+                    replaceWithFade('pages/ConnectPage', { manual: true } as PageNavParams);
                   })
               } else {
                 Button('退出登录')

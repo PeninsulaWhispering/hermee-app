@@ -1,7 +1,7 @@
 @Entry
 @Component
 struct Index {
-  @State message: string = '鹤觅Agent';
+  @State message: string = 'Hermee';
 
   build() {
     Column() {

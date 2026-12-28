@@ -1,4 +1,4 @@
-# 鹤觅Agent（HermeeAgent）
+# Hermee
 
 Hermes Agent 的第三方鸿蒙（HarmonyOS）客户端，用 ArkTS 原生编写。
 
@@ -6,9 +6,9 @@ Hermes Agent 的第三方鸿蒙（HarmonyOS）客户端，用 ArkTS 原生编写
 
 > 本应用不是模型服务提供者，不运营任何中转服务器：首次使用需填写你自己（或你所在组织）部署的 Hermes 网关地址并登录。
 
-![license](https://img.shields.io/badge/license-MIT-2b74ff) ![platform](https://img.shields.io/badge/platform-HarmonyOS-2b74ff) ![sdk](https://img.shields.io/badge/SDK-API%2026-555)
+![license](https://img.shields.io/badge/license-Apache--2.0-2b74ff) ![platform](https://img.shields.io/badge/platform-HarmonyOS-2b74ff) ![sdk](https://img.shields.io/badge/SDK-API%2026-555)
 
-![鹤觅Agent 横幅](docs/screenshots/banner.png)
+![Hermee 横幅](docs/screenshots/banner.png)
 
 ![界面展示](docs/screenshots/showcase.png)
 
@@ -69,4 +69,4 @@ INSTALL.md          安装方式说明
 
 ## 许可证
 
-[MIT](LICENSE)。Hermes Agent 及相关名称归其权利人所有；本应用为其第三方客户端。
+[Apache License 2.0](LICENSE)。Hermes Agent 及相关名称归其权利人所有；本应用为其第三方客户端。

@@ -1,4 +1,5 @@
 import router from '@ohos.router';
+import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp, replaceWithFade, PageNavParams } from '../common/PageNav';
 import common from '@ohos.app.ability.common';
 import promptAction from '@ohos.promptAction';
 import util from '@ohos.util';
@@ -9,7 +10,7 @@ import { GatewayEvent, ServerRequest } from '../net/WsClient';
 import { ensureGateway, getGateway, setLastPick, getLastPick } from '../store/AppSession';
 import { DerivedTokens, argb } from '../common/theme';
 import { AppTheme } from '../common/AppTheme';
-import { notifyKind, ensureNotifyPermission } from '../common/Notifier';
+import { notifyKind } from '../common/Notifier';
 import { setBgTurnActive } from '../common/BgTask';
 import { VoiceRecognizer } from '../common/VoiceRecognizer';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
@@ -18,6 +19,7 @@ import { fileIo, picker } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import { countMatches } from '../components/MarkdownParser';
 import { VisualFx } from '../common/VisualFx';
+import { friendlyNetMessage } from '../common/NetErr';
 import { font } from '@kit.ArkUI';
 import { inputMethod } from '@kit.IMEKit';
 import display from '@ohos.display';
@@ -25,9 +27,11 @@ import { systemShare } from '@kit.ShareKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { setSeenCount } from '../common/Prefs';
 import { ChatRow, ApprovalItem, ClarifyItem, ClarifyQ, rowsFromResume, applyEvent, ReduceState } from '../model/Reducer';
+import { ChatSnap, getChatSnap, putChatSnap } from '../model/ChatCache';
 import { SubagentInfo, SubagentLine, isSubagentEvent, applySubagentEvent, reconcileSnapshot, pruneFinished, flattenTree, activeSubagentCount, toggleExpanded, isTerminalStatus } from '../model/Subagents';
 import { MessageBubble, BubbleGroup } from '../components/MessageBubble';
 import { ApprovalCard } from '../components/ApprovalCard';
+import { curves } from '@kit.ArkUI';
 
 /** 思考档位：值 → 中文文案（§8.5；「persistent」按已批清单不提供） */
 const EFFORT_LEVELS: Array<string> = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as Array<string>;
@@ -212,9 +216,9 @@ struct ChatPage {
     }
   }
 
-  /** 新事件/发送后跟随到底；用户上滑查看历史时暂停 */
+  /** 新事件/发送后跟随到底；用户上滑查看历史时暂停（M210：手指在屏上拖动期间不强制落底） */
   private scrollToBottom(): void {
-    if (this.followBottom) {
+    if (this.followBottom && !this.touchActive) {
       this.scroller.scrollEdge(Edge.Bottom);
     }
   }
@@ -242,6 +246,32 @@ struct ChatPage {
   }
 
   async aboutToAppear(): Promise<void> {
+    // M217：先同步取路由参数 + 会话快照并落进状态，让首帧就有标题和消息
+    //（原来先 await 注册字体/主题/凭据，期间 loading=true → 每进一次会话都先闪一帧转圈再出内容）
+    const p = router.getParams() as ChatParams;
+    this.sessionId = p !== undefined && p !== null ? p.sessionId : '';
+    this.title = p !== undefined && p !== null && p.title.length > 0 ? p.title : '会话';
+    let fromCache = false;
+    const snapEarly = getChatSnap(this.sessionId);
+    if (snapEarly !== undefined && snapEarly.rows.length > 0) {
+      this.rows = snapEarly.rows;
+      if (snapEarly.title.length > 0) {
+        this.title = snapEarly.title;
+      }
+      this.modelLabel = snapEarly.modelLabel;
+      this.provider = snapEarly.provider;
+      this.reasoningEffort = snapEarly.reasoningEffort;
+      this.approvalMode = snapEarly.approvalMode;
+      this.generation = snapEarly.generation;
+      this.revision = snapEarly.revision;
+      this.lastSequence = snapEarly.lastSequence;
+      this.replayEpoch = snapEarly.replayEpoch;
+      this.loading = false;
+      fromCache = true;
+    }
+    // M217：主题派生值同步落一次 + 立刻算气泡组（cachedGroups 初始为空，不先算则首帧有 rows 但消息区空 → 闪一下）
+    this.applyThemeSync();
+    this.refreshBubbleGroups();
     // M21b：注册桌面端同款字体——正文 Mona Sans、代码 JetBrains Mono（均 OFL）；
     // 中文/无字形字符自动回退系统字体。familyName 不用空格，避免匹配失败。
     try {
@@ -253,9 +283,6 @@ struct ChatPage {
       const err = e as Error;
       console.info('[M21 font] err=' + (err.message !== undefined ? err.message : String(e)));
     }
-    const p = router.getParams() as ChatParams;
-    this.sessionId = p !== undefined && p !== null ? p.sessionId : '';
-    this.title = p !== undefined && p !== null && p.title.length > 0 ? p.title : '会话';
     this.ctx = getContext(this) as common.Context;
     const server = await getServer(this.ctx);
     const cookie = await getCookie(this.ctx);
@@ -264,12 +291,11 @@ struct ChatPage {
     // 批D：主题解析（深色时换深色基色，用户色未自定义则用深色默认绿）
     await this.refreshTheme();
     this.refreshBubbleGroups();
-    // 批D：通知权限首次引导（幂等，静默失败）
-    try {
-      await ensureNotifyPermission(this.ctx as common.UIAbilityContext);
-    } catch (e) {
-      // 权限引导失败不阻塞
+    if (fromCache) {
+      // 快照已上屏：主题就绪后再落一次底
+      this.jumpToBottomAfterLoad();
     }
+    // M203：不在进入对话页时自动申请通知权限（改为「通知设置页主动开启时」按需申请）
     if (cookie.length === 0) {
       // M160：已退出登录（无 cookie）→ 不连网关，标断开态
       this.loggedOut = true;
@@ -278,28 +304,30 @@ struct ChatPage {
       this.loading = false;
       return;
     }
+    // M206：有上次的会话快照 → 立即渲染（不再整页 loading），随后 resumeSession(true) 静默校准
     const g = ensureGateway(server, cookie);
     this.bindGateway(g);
     try {
-      // M8批3：进会话前 liveness——未连接或距上次收帧 >15s 先（重）连再 resume
-      if (!g.isConnected() || g.msSinceRecv() > 15000) {
+      // M8批3：进会话前 liveness——仅当 WS 确实未连接才重连；空闲（>15s 无帧）不拆连接，
+      // 交给 resume 失败重试（M201：避免切页/进会话就销毁重建 WS 造成误报断开）
+      if (!g.isConnected()) {
         await g.forceReconnect();
       } else {
         await g.ensureConnected();
       }
-      await this.resumeSession();
+      await this.resumeSession(fromCache);
     } catch (e) {
       const err = e as Error;
-      this.errorText = err.message.length > 0 ? err.message : '连接失败';
+      if (!fromCache) {
+        this.errorText = err.message.length > 0 ? err.message : '连接失败';
+      }
       this.loading = false;
     }
   }
 
   /** 批D/M15：主题重解析（深浅+字号+accent 派生），设置页改完切回本页即时生效 */
-  private async refreshTheme(): Promise<void> {
-    if (this.ctx !== null) {
-      await AppTheme.load(this.ctx!);
-    }
+  /** M217：用已加载的 AppTheme 同步落值（进入本页前上一页已 load 过），首帧即正确深浅/字号/气泡，不再切一次 */
+  private applyThemeSync(): void {
     this.dark = AppTheme.isDark();
     this.pageBg = AppTheme.pageBg();
     this.fontScale = AppTheme.fontScale();
@@ -313,6 +341,13 @@ struct ChatPage {
     this.bubbleUser = AppTheme.bubbleUser();
     this.bubbleAssistant = AppTheme.bubbleAssistant();
     this.bubbleBadges = AppTheme.bubbleBadges();
+  }
+
+  private async refreshTheme(): Promise<void> {
+    if (this.ctx !== null) {
+      await AppTheme.load(this.ctx!);
+    }
+    this.applyThemeSync();
   }
 
   /** M8批3：切回前台 liveness 检查（息屏/切走后 NAT 可能已掐死 socket） */
@@ -333,7 +368,9 @@ struct ChatPage {
     if (g === null || this.sessionId.length === 0) {
       return;
     }
-    if (!g.isConnected() || g.msSinceRecv() > 15000) {
+    // M201：切页回来时若 WS 仍连着（只是距上次收帧 >15s 的空闲），不要拆掉重连——
+    // 原来 msSinceRecv()>15000 会 forceReconnect，导致切页瞬间误报断开；真死 socket 由保活/重连与 resume 失败重试兜底
+    if (!g.isConnected()) {
       this.livenessResume();
     }
   }
@@ -901,13 +938,41 @@ struct ChatPage {
     this.syncingTail = false;
   }
 
-  private async resumeSession(): Promise<void> {
+  /** M217：行指纹——静默校准拿到的新行与当前显示内容完全一致时，不重设 rows（否则整屏重建会闪一下） */
+  private rowsSig(rows: Array<ChatRow>): string {
+    let h = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const s = r.kind + '|' + (r.msgId !== undefined ? r.msgId : 0) + '|' + (r.running ? 1 : 0) + '|' + r.text;
+      for (let k = 0; k < s.length; k++) {
+        h = (h * 31 + s.charCodeAt(k)) % 1000003;
+      }
+      h = (h * 31 + i) % 1000003;
+    }
+    return String(rows.length) + '-' + String(h);
+  }
+
+  /** M217：把 resume 拿到的行落到界面；silent 且内容未变则跳过（返回是否真的换了行） */
+  private applyResumeRows(next: Array<ChatRow>, silent: boolean): boolean {
+    if (silent && this.rowsSig(next) === this.rowsSig(this.rows)) {
+      return false;
+    }
+    this.rows = next;
+    this.refreshBubbleGroups();
+    this.restoreMeta(this.rows);
+    return true;
+  }
+
+  private async resumeSession(silent: boolean = false): Promise<void> {
     const g = getGateway();
     if (g === null || this.sessionId.length === 0) {
       return;
     }
-    this.loading = true;
-    this.errorText = '';
+    // M206：silent（已有快照首屏）时不清画面、不显示 loading/错误；后台静默校准
+    if (!silent) {
+      this.loading = true;
+      this.errorText = '';
+    }
     try {
       // M8批3 第 4 项：历史改走 REST（GET /api/sessions/{id}/messages，响应键 data，行含 role/content/timestamp）。
       // REST 失败不阻塞（降级用 WS resume 的 messages）。
@@ -933,9 +998,7 @@ struct ChatPage {
         }
       }
       if (restRows.length > 0) {
-        this.rows = rowsFromResume(restRows);
-        this.refreshBubbleGroups();
-        this.restoreMeta(this.rows);
+        this.applyResumeRows(rowsFromResume(restRows), silent);
       }
       // WS resume 仅取游标（last_sequence/replay_epoch）与运行态/模型信息；8s 超时，超时强制重连重试一次
       const attempt = async (): Promise<Record<string, Object>> => {
@@ -958,9 +1021,7 @@ struct ChatPage {
             snapRows.push(m as Record<string, Object>);
           }
         }
-        this.rows = rowsFromResume(snapRows);
-        this.refreshBubbleGroups();
-        this.restoreMeta(this.rows);
+        this.applyResumeRows(rowsFromResume(snapRows), silent);
       }
       this.running = snap['running'] === true;
       // M119：中途打开一个正在运行的会话——历史行全是 running=false，末尾补一条进行中的助手占位行：
@@ -1028,11 +1089,16 @@ struct ChatPage {
       await this.markSeenNow();
     } catch (e) {
       const err = e as Error;
-      this.errorText = err.message.length > 0 ? err.message : '恢复会话失败';
+      if (!silent) {
+        this.errorText = err.message.length > 0 ? err.message : '恢复会话失败';
+      }
     } finally {
       this.loading = false;
       this.stateText = '';
-      this.jumpToBottomAfterLoad();
+      if (!silent) {
+        this.jumpToBottomAfterLoad();
+      }
+      this.saveChatSnap(true);
     }
   }
 
@@ -1848,6 +1914,12 @@ struct ChatPage {
       // 否则对话列表的未读角标永远是 0（页面还在路由栈里，onRunningChange 照样触发）
       if (this.pageVisible) {
         this.markSeenNow();
+        // M206：回合结束消息落库有延迟，~900ms 后再校准一次水位，避免已读会话退出后冒 +1
+        setTimeout(() => {
+          if (this.pageVisible) {
+            this.markSeenNow();
+          }
+        }, 900);
       }
     }
   }
@@ -1856,6 +1928,9 @@ struct ChatPage {
   aboutToDisappear(): void {
     this.pageVisible = false;
     setBgTurnActive(false);
+    // M206：退出前落快照（下次进来秒开）+ 再刷一次已读水位（避免回合结束瞬间 REST 未入库导致漏标）
+    this.saveChatSnap(true);
+    this.markSeenNow();
   }
 
   /** M57：把当前会话的已读水位刷到最新；M63：水位 = 服务端最新一页的最大原始行 id（会话页打开期间看到的消息都算已读） */
@@ -1869,6 +1944,12 @@ struct ChatPage {
       for (const r of pg.rows) {
         if (r.id !== undefined && r.id > maxId) {
           maxId = r.id;
+        }
+      }
+      // M206：本地行有 msgId 的也纳入（流式回合刚结束时 REST 可能还没返回最后一条）
+      for (const r of this.rows) {
+        if (r.msgId !== undefined && r.msgId > maxId) {
+          maxId = r.msgId;
         }
       }
       if (maxId > 0) {
@@ -1955,6 +2036,41 @@ struct ChatPage {
   private voiceStop(): void {
     this.voice.stop();
     this.voiceListening = false;
+  }
+
+  /** M205：输入框内麦克风按钮显隐——聚焦（或正在识别）且输入为空时显示；有文字后隐藏；长按说话浮层期间隐藏 */
+  private inputMicVisible(): boolean {
+    return (this.inputFocused || this.voiceListening) && this.inputText.length === 0 && !this.holdVoice;
+  }
+
+  /** M205：点输入框内麦克风 → 开始/结束语音转文字（复用 VoiceRecognizer；权限在此时才申请，合规） */
+  private async toggleInlineVoice(): Promise<void> {
+    if (this.voiceListening) {
+      this.voiceStop();
+      return;
+    }
+    if (this.voiceDisabled) {
+      promptAction.showToast({ message: '语音不可用', duration: 1500 });
+      return;
+    }
+    this.voicePartial = '';
+    const ok = await this.voice.start(this.ctx!, (partial: string): void => {
+      this.voicePartial = partial;
+    }, (finalText: string): void => {
+      this.voiceListening = false;
+      this.voicePartial = '';
+      if (finalText.length > 0) {
+        this.inputText = this.inputText.length > 0 ? this.inputText + finalText : finalText;
+      }
+    }, (message: string, fatal: boolean): void => {
+      this.voiceListening = false;
+      this.voicePartial = '';
+      if (fatal) {
+        this.voiceDisabled = true;
+      }
+      promptAction.showToast({ message: message, duration: 3000 });
+    });
+    this.voiceListening = ok;
   }
 
   // ── M27：微信式按住说话 ──
@@ -2665,10 +2781,41 @@ struct ChatPage {
     return out;
   }
 
+  private lastSnapAt: number = 0;
+
+  /** M206：把当前会话快照写入内存缓存（供退出再进快速首屏）；force=true 忽略节流 */
+  private saveChatSnap(force: boolean = false): void {
+    if (this.sessionId.length === 0 || this.rows.length === 0) {
+      return;
+    }
+    const now = Date.now();
+    if (!force && now - this.lastSnapAt < 500) {
+      return;
+    }
+    this.lastSnapAt = now;
+    const copy: Array<ChatRow> = [];
+    for (const r of this.rows) {
+      copy.push({
+        kind: r.kind, text: r.text, running: r.running, collapsed: r.collapsed,
+        tag: r.tag, ts: r.ts, msgId: r.msgId
+      } as ChatRow);
+    }
+    putChatSnap({
+      sessionId: this.sessionId, rows: copy, title: this.title, modelLabel: this.modelLabel,
+      provider: this.provider, reasoningEffort: this.reasoningEffort, approvalMode: this.approvalMode,
+      generation: this.generation, revision: this.revision, lastSequence: this.lastSequence,
+      replayEpoch: this.replayEpoch, ts: now
+    } as ChatSnap);
+  }
+
+  /** M206：从内存快照恢复会话画面（行/元信息/游标），不触网
+   *  M217：改为在 aboutToAppear 顶部同步内联（首帧前），此方法保留但不再调用会告警 → 删除 */
+
   /** C3：重算并缓存消息分组（避免 onScrollIndex 每帧重算） */
   private refreshBubbleGroups(): void {
     this.cachedGroups = this.bubbleGroups();
     this.syncTlWindow();
+    this.saveChatSnap(false);
   }
 
   /**
@@ -2881,7 +3028,7 @@ struct ChatPage {
       if (info !== undefined && info !== null && typeof info['title'] === 'string') {
         t = info['title'] as string;
       }
-      await router.replaceUrl({ url: 'pages/ChatPage', params: { sessionId: sid, title: t } as ChatParams });
+      await replaceWithFade('pages/ChatPage', { sessionId: sid, title: t } as PageNavParams);
     } catch (e) {
       const err = e as Error;
       promptAction.showToast({ message: '新建会话失败: ' + err.message, duration: 3000 });
@@ -3145,14 +3292,12 @@ struct ChatPage {
     if (!this.tlVisible) {
       this.tlVisible = true;
     }
-    // M101：首次滑动/每次显示时把更早历史补全，minimap 才覆盖整段会话长度（不只已加载的最新一页）
-    if (this.hasOlder && !this.fullHistLoading && !this.fullHistTried) {
-      this.fullHistTried = true;
-      this.loadAllOlder();
-    }
+    // M217：去掉「一滑动就把全部更早历史补拉进来」（loadAllOlder）——它会把几十页历史前置插进列表并重排滚动，
+    // 表现为「上滑一下直接跳到第一段对话」。时间线只按已加载的分组画刻度；更早历史仍由滑到顶 onReachStart → loadOlder 分页加载。
   }
 
-  /** M101：循环补拉全部更早历史（供 minimap 完整长度；保持当前阅读位置由 loadOlder 处理） */
+  /** M101：循环补拉全部更早历史（供 minimap 完整长度；保持当前阅读位置由 loadOlder 处理）
+   *  M217：不再自动调用（会致「上滑一下跳到第一段对话」），保留代码备将来手动触发 */
   private async loadAllOlder(): Promise<void> {
     if (this.fullHistLoading) {
       return;
@@ -3549,6 +3694,7 @@ struct ChatPage {
       .padding({ left: 14, right: 14, top: 2, bottom: this.navInset() + 12 })
       .borderRadius({ topLeft: 20, topRight: 20 })
       .backgroundColor(this.dark ? '#1A1C22' : '#FFFFFF')
+          .systemMaterial(VisualFx.popupMaterial())
       .width('100%')
       .constraintSize({ maxWidth: 640 })
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
@@ -3564,6 +3710,65 @@ struct ChatPage {
     .onClick(() => {
       this.showAgents = false;
     })
+  }
+
+  pageTransition(): void {
+    // M221：按华为「通用应用 UX 体验标准 2.1.5.1.1 层级转场」——左右位移、优先弹簧曲线、时长 ≥200ms：
+    // push 新页整幅滑入（w→0）、旧页 -0.3w 视差；pop 当前页整幅滑回、下层页复位；全程不透明。
+    // M222：时长 350→420（用户觉得偏快）；方向随页签位置（左侧页签自左滑入、右侧页签自右滑入）
+    PageTransitionEnter({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPushX() })
+    PageTransitionExit({ type: RouteType.Push, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPushX() })
+    PageTransitionEnter({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navEnterPopX() })
+    PageTransitionExit({ type: RouteType.Pop, duration: 420, curve: curves.springCurve(0, 1, 328, 34) })
+      .translate({ x: navExitPopX() })
+  }
+
+  /** M217：系统返回键先关本页弹层（原来直接 pop 回会话列表、丢了当前会话位置） */
+  onBackPress(): boolean {
+    if (this.modelConfirmVisible) {
+      this.modelConfirmVisible = false;
+      return true;
+    }
+    if (this.showModelPicker) {
+      this.showModelPicker = false;
+      return true;
+    }
+    if (this.showEffortPicker) {
+      this.showEffortPicker = false;
+      return true;
+    }
+    if (this.showApprovalPicker) {
+      this.showApprovalPicker = false;
+      return true;
+    }
+    if (this.showPlusMenu) {
+      this.showPlusMenu = false;
+      return true;
+    }
+    if (this.showSlash) {
+      this.showSlash = false;
+      return true;
+    }
+    if (this.showAt) {
+      this.showAt = false;
+      return true;
+    }
+    if (this.showAgents) {
+      this.showAgents = false;
+      return true;
+    }
+    if (this.searchOpen) {
+      this.searchOpen = false;
+      return true;
+    }
+    if (this.fullEdit) {
+      this.fullEdit = false;
+      return true;
+    }
+    return false;
   }
 
   build() {
@@ -3655,10 +3860,7 @@ struct ChatPage {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
           .padding({ left: 2, right: 6 })
-          if (this.stateText.length > 0) {
-            Text(this.stateText).fontSize(11.5).fontColor(this.dark ? '#FBBF24' : '#B45309')
-              .margin({ right: 4 })
-          }
+          // M199：断网提示不再显示在顶栏标题右侧（改由消息区中心统一中文提示）
           // M124：顶栏「生成中」+ 呼吸灯去掉——正文前的三点脉冲已足够表达生成状态
           // M142：智能体（子代理）入口——当前会话有子代理时才出现
           if (this.subagents.length > 0) {
@@ -3787,7 +3989,7 @@ struct ChatPage {
           .justifyContent(FlexAlign.Center)
         } else if (this.errorText.length > 0) {
           Column() {
-            Text(this.errorText).fontSize(14 * this.fontScale).fontColor(this.dark ? '#F87171' : '#E06040')
+            Text(friendlyNetMessage(this.errorText)).fontSize(14 * this.fontScale).fontColor(this.dark ? '#F87171' : '#E06040')
               .textAlign(TextAlign.Center).width('80%')
             Button('重试').margin({ top: 16 }).onClick(() => {
               this.livenessResume();
@@ -3904,19 +4106,19 @@ struct ChatPage {
               this.visLast = last;
               this.syncTlWindow();
             }
-            // 进会话首次落底过程中不判定（此时列表刚建，位置在顶部）
+            // M210：跟随底部判定改到 onDidScroll（按像素 isAtEnd），此处只管时间线高亮
+          })
+          // M210：用户拖动/惯性滚动时按真实像素位置更新是否跟随底部：
+          // 旧实现用 onScrollIndex(last>=count-1) + 800ms 触摸窗口，长消息内上滑时 last 不变、
+          // 或被流式小事件/静默校准前的状态污染，followBottom 仍为 true → 下一刻 scrollEdge(Bottom) 地把回看历史的人拽回底部
+          .onDidScroll((scrollOffset: number, scrollState: ScrollState) => {
             if (this.bootBottomPending) {
               return;
             }
-            // M20：只有用户实际在滑动（手指在屏上或刚抬起 800ms 内）才更新跟随状态；
-            // 流式追加导致 List 重排时会回调 onScrollIndex（first/last 可能是陈旧/归零值），
-            // 若照此判定会把 followBottom 掰回 true，下一个 token 就把正在看历史的用户拽回底部。
-            const userScrolling = this.touchActive || (Date.now() - this.touchAtMs < 800);
-            if (!userScrolling) {
-              return;
+            if (scrollState !== ScrollState.Scroll && scrollState !== ScrollState.Fling) {
+              return; // 仅响应用户拖动/惯性；程序化 scrollEdge/scrollTo 的滚动不改变跟随态
             }
-            const itemCount = this.cachedGroups.length;
-            const atBottom = last >= itemCount - 1;
+            const atBottom = this.scroller.isAtEnd();
             this.followBottom = atBottom;
             if (atBottom) {
               this.unreadCount = 0;
@@ -4095,7 +4297,8 @@ struct ChatPage {
         if (this.showSlash || this.showAt) {
           this.pickPanel(this.showAt ? this.atItems : this.slashItems)
         }
-        // 输入区（对齐 dsh-go：一条安静的圆角输入条，两侧按钮不套色块；底部延伸到手势条）
+        // 输入区 + AI 生成提示 作为一个整体（M199）：提示文字居中于输入条与系统手势条之间
+        Column() {
         Row({ space: 4 }) {
           // ＋ 菜单（点击开菜单；长按全屏编辑）：强调色圆形底，随主题色变
           Row() {
@@ -4195,7 +4398,7 @@ struct ChatPage {
                     .backgroundColor(Color.Transparent)
                     .border({ width: 0 })
                     .caretColor(this.cAccent())
-                    .padding({ left: 14, right: 14, top: 0, bottom: 0 })
+                    .padding({ left: 14, right: this.inputMicVisible() ? 44 : 14, top: 0, bottom: 0 })
                     .onChange((v: string) => {
                       this.onInputChanged(v);
                     })
@@ -4261,13 +4464,39 @@ struct ChatPage {
                     })
                 }
                 // M26：未聚焦且无内容时，输入框内居中提示
-                if (this.inputText.length === 0 && !this.inputFocused && !this.holdVoice) {
+                if (this.inputText.length === 0 && !this.inputFocused && !this.holdVoice && !this.voiceListening) {
                   Text('长按可语音转文字')
                     .fontSize(15 * this.fontScale)
                     .fontColor(this.cSub())
                     .width('100%')
                     .textAlign(TextAlign.Center)
                     .hitTestBehavior(HitTestMode.None)
+                }
+                // M205：聚焦且空输入 → 输入框内最右麦克风，点按开始/结束语音转文字（有文字自动隐藏）
+                if (this.inputMicVisible()) {
+                  Row() {
+                    Row() {
+                      SymbolGlyph(this.voiceListening ? $r('sys.symbol.mic_fill') : $r('sys.symbol.mic'))
+                        .fontSize(20)
+                        .fontColor([this.voiceListening ? this.cAccent() : this.cSub()])
+                    }
+                    .width(36)
+                    .height(40)
+                    .justifyContent(FlexAlign.Center)
+                    .alignItems(VerticalAlign.Center)
+                    .borderRadius(18)
+                    .backgroundColor(this.voiceListening ? (this.dark ? '#22333A' : '#E3F3F0') : Color.Transparent)
+                    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
+                    .onClick(() => {
+                      this.toggleInlineVoice();
+                    })
+                  }
+                  .width('100%')
+                  .height(this.inputBoxH())
+                  .justifyContent(FlexAlign.End)
+                  .padding({ right: 4 })
+                  .alignItems(VerticalAlign.Center)
+                  .hitTestBehavior(HitTestMode.Transparent)
                 }
               }
               .height(this.inputBoxH())
@@ -4322,9 +4551,9 @@ struct ChatPage {
         .width('100%')
         .constraintSize({ maxWidth: 640 })
         .padding({ left: 10, right: 10, bottom: this.kbOpen() ? 6 : 4, top: 6 })
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
-        // M194：上架合规的 AI 生成显式标识——原来贴在输入条上方、盖住最后一条消息；
-        // 挪到输入条下方、系统手势条上方的空档（键盘弹出时手势条不可见，这一段收起不占位）
+        // M194：上架合规的 AI 生成显式标识——挪到输入条下方、系统手势条上方的空档
+        // （键盘弹出时手势条不可见，这一段收起不占位）
+        // M199：与输入条同属一个 Column 整体下移；上下留白对称，文字居中于输入条与小白条之间
         if (!this.kbOpen()) {
           Text('以上对话内容由 AI 生成，仅供参考')
             .fontSize(10)
@@ -4332,11 +4561,13 @@ struct ChatPage {
             .opacity(0.75)
             .width('100%')
             .textAlign(TextAlign.Center)
-            .padding({ top: 2, bottom: this.navInset() + 2 })
-            .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+            .padding({ top: 4, bottom: Math.round(this.navInset() / 2) + 6 })
             .hitTestBehavior(HitTestMode.None)
             .constraintSize({ maxWidth: 640 })
         }
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Center)
       }
       .width('100%')
       .height('100%')
@@ -4361,7 +4592,7 @@ struct ChatPage {
               this.showPlusMenu = false;
               this.pickCamera();
             })
-            this.plusRow('文件', '引用电脑上的文件（最多 8MB）', 'folder', (): void => {
+            this.plusRow('文件', '引用此设备上的文件（最多 8MB）', 'folder', (): void => {
               this.showPlusMenu = false;
               this.pickFile();
             })
@@ -4373,6 +4604,7 @@ struct ChatPage {
           .padding({ left: 12, right: 12, top: 2, bottom: this.navInset() + 14 })
           .borderRadius({ topLeft: 20, topRight: 20 })
           .backgroundColor(this.dark ? '#1A1C22' : '#FFFFFF')
+          .systemMaterial(VisualFx.popupMaterial())
           .width('100%')
           .constraintSize({ maxWidth: 640 })
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
@@ -4749,6 +4981,7 @@ struct ChatPage {
           .padding({ left: 14, right: 14, top: 2, bottom: this.navInset() + 12 })
           .borderRadius({ topLeft: 20, topRight: 20 })
           .backgroundColor(this.dark ? '#1A1C22' : '#FFFFFF')
+          .systemMaterial(VisualFx.popupMaterial())
           .width('100%')
           .constraintSize({ maxWidth: 640 })
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
@@ -4812,6 +5045,7 @@ struct ChatPage {
           .padding(18)
           .borderRadius(18)
           .backgroundColor(this.cCard())
+          .systemMaterial(VisualFx.popupMaterial(true))
           .width('86%')
           .constraintSize({ maxWidth: 420 })
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
@@ -4887,6 +5121,7 @@ struct ChatPage {
           .padding({ left: 14, right: 14, top: 2, bottom: this.navInset() + 12 })
           .borderRadius({ topLeft: 20, topRight: 20 })
           .backgroundColor(this.dark ? '#1A1C22' : '#FFFFFF')
+          .systemMaterial(VisualFx.popupMaterial())
           .width('100%')
           .constraintSize({ maxWidth: 640 })
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
@@ -4964,6 +5199,7 @@ struct ChatPage {
           .padding({ left: 14, right: 14, top: 2, bottom: this.navInset() + 12 })
           .borderRadius({ topLeft: 20, topRight: 20 })
           .backgroundColor(this.dark ? '#1A1C22' : '#FFFFFF')
+          .systemMaterial(VisualFx.popupMaterial())
           .width('100%')
           .constraintSize({ maxWidth: 640 })
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
@@ -5033,6 +5269,7 @@ struct ChatPage {
           .padding(16)
           .borderRadius(18)
           .backgroundColor(this.cCard())
+          .systemMaterial(VisualFx.popupMaterial(true))
           .border({ width: 1, color: this.cBorder() })
           .shadow({ radius: 16, color: this.dark ? '#99000000' : '#33000000', offsetY: 6 })
         }
@@ -5041,6 +5278,7 @@ struct ChatPage {
         .justifyContent(FlexAlign.End)
         .alignItems(HorizontalAlign.Center)
         .padding({ bottom: 110 })
+        .backgroundColor('#00000066')
         .hitTestBehavior(HitTestMode.None)
       }
 

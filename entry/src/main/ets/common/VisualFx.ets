@@ -94,6 +94,47 @@ export class VisualFx {
     });
   }
 
+  /**
+   * M209：按华为《沉浸光感》场景规范补的两类材质（仅 glass 模式且设备支持时生效；否则 undefined → 回退普通底色/模糊）：
+   * - 底部悬浮组件（底栏）：THIN
+   * - 非常驻弹出层（＋菜单/模型/深度/审批/子代理抽屉等）：THICK
+   * - 面积较大的居中弹出框/确认框：ultra=true → ULTRA_THICK，保证复杂内容可读性
+   * 叠一层卡片底色（半透明）保证明暗主题文字对比度；不支持设备完全不挂材质。
+   */
+  static popupMaterial(ultra: boolean = false): uiMaterial.Material | undefined {
+    const s: TranslucencyState = Translucency.current();
+    if (s.mode !== 'glass') {
+      return undefined;
+    }
+    if (!VisualFx.isImmersiveSupported()) {
+      return undefined;
+    }
+    const base = AppTheme.cardBg();
+    const color = ultra ? VisualFx.withAlpha(base, 0.78) : VisualFx.withAlpha(base, 0.62);
+    return new uiMaterial.ImmersiveMaterial({
+      style: ultra ? uiMaterial.ImmersiveStyle.ULTRA_THICK : uiMaterial.ImmersiveStyle.THICK,
+      materialColor: color,
+      applyShadow: true
+    });
+  }
+
+  /** M209：底部悬浮栏系统材质（规范推荐 THIN）；不支持/clear 模式返回 undefined（保留原底色与模糊回退） */
+  static bottomMaterial(): uiMaterial.Material | undefined {
+    const s: TranslucencyState = Translucency.current();
+    if (s.mode !== 'glass') {
+      return undefined;
+    }
+    if (!VisualFx.isImmersiveSupported()) {
+      return undefined;
+    }
+    const tint = Translucency.tintAlpha();
+    const color: string | undefined = tint > 0.01 ? VisualFx.withAlpha(AppTheme.pageBg(), tint) : undefined;
+    return new uiMaterial.ImmersiveMaterial({
+      style: uiMaterial.ImmersiveStyle.THIN,
+      materialColor: color
+    });
+  }
+
   /** 两色线性混合 t=0→a, t=1→b */
   private static mix(a: string, b: string, t: number): string {
     const pa = parseInt(a.substring(a.length - 6), 16);

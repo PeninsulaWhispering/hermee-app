@@ -6,7 +6,7 @@ import {
   LIGHT_PAGE, LIGHT_CARD, LIGHT_CARD_BORDER, LIGHT_TEXT, LIGHT_TEXT_SUB, LIGHT_CHIP_BG,
   LIGHT_CHIP_TEXT, LIGHT_CODE_BG, LIGHT_CODE_TEXT, LIGHT_INPUT_BG, LIGHT_HL_BG,
   FONT_SCALE_SMALL, FONT_SCALE_STANDARD, FONT_SCALE_LARGE,
-  DEFAULT_ACCENT, DerivedTokens, deriveTokens, hexOk
+  DEFAULT_ACCENT, DerivedTokens, deriveTokens, hexOk, shade
 } from './theme';
 import {
   getAppearance, getFontScale, getAccent, getBubbleEnabled, getBubbleUserColor, getBubbleAssistantColor, getBubbleBadges
@@ -245,6 +245,17 @@ export class AppTheme {
     AppTheme.bubbleUserHex = hexOk(user) ? user.toUpperCase() : '#34C759';
     AppTheme.bubbleAssistantHex = hexOk(assistant) ? assistant.toUpperCase() : '#8E8E93';
     AppTheme.bubbleBadgesOn = badges;
+  }
+
+
+  /** M221：多选框未选中轮廓色（深色下提亮一档——默认圆圈在深色卡片上太暗看不清） */
+  static checkOutline(): string {
+    return AppTheme.dark ? '#8F97A8' : '#9AA3AF';
+  }
+
+  /** M221：多选框选中底色（深色下在 accent 基础上再提亮，避免发暗） */
+  static checkFill(): string {
+    return AppTheme.dark ? shade(AppTheme.tokens.accent, 0.22) : AppTheme.tokens.accent;
   }
 
   static hlBg(): string {

@@ -104,7 +104,8 @@ export default class EntryAbility extends UIAbility {
         }
       }
     });
-    windowStage.loadContent('pages/ConsentPage', (err) => {
+    // M202：接入华为隐私托管后，隐私声明/弹窗由系统统一弹出；不再加载应用内自建隐私同意门
+    windowStage.loadContent('pages/ConnectPage', (err) => {
       if (err.code) {
         hilog.error(DOMAIN, TAG, 'Failed to load content. Cause: %{public}s', JSON.stringify(err));
         return;

@@ -1,6 +1,7 @@
 #!/bin/bash
-# Build a release-signed .app: hvigor release build -> sign HAP -> repack .app -> sign .app container -> verify
-# Usage: KEY_PWD=... STORE_PWD=... ./tools/sign_release.sh
+# Hermee 发布出包：hvigor(release, 已配发布签名) → 签名 .app 容器 → 校验
+# 用法：KEY_PWD=... STORE_PWD=... ./tools/sign_release.sh
+# 说明：hvigor 的 SignHap 只签 HAP；.app 容器自身还要 sign-app 一次，否则 AGC 报 991 非法软件包/未签名
 set -e
 cd "$(dirname "$0")/.."
 JAVA_HOME="${JAVA_HOME:-D:/DevEco Studio/jbr}"
@@ -9,11 +10,12 @@ J="$JAVA_HOME/bin/java"
 SIGN_TOOL="D:/DevEco Studio/sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar"
 CERT="./certification"
 ALIAS="${KEY_ALIAS:-your_key_alias}"
-# 版本号唯一来源 AppScope/app.json5（每修一次 bug 升 versionCode/versionName，这里自动跟着走）
+# M198：版本号唯一来源 AppScope/app.json5（每次修 bug 升 versionCode/versionName 后这里自动跟着走）
 VNAME=$(grep -o '"versionName": "[^"]*"' AppScope/app.json5 | sed 's/.*: "//; s/"//')
 VCODE=$(grep -o '"versionCode": [0-9]*' AppScope/app.json5 | sed 's/.*: //')
 VER="$VNAME-$VCODE"
-NAME="HermeeAgent-$VER"
+NAME="Hermee-$VER"
+UNAME="Hermee-$VER"
 : "${KEY_PWD:?need KEY_PWD}"; : "${STORE_PWD:?need STORE_PWD}"
 
 "D:/DevEco Studio/tools/hvigor/bin/hvigorw.bat" clean assembleHap assembleApp \
@@ -41,7 +43,7 @@ PY
 rm -f dist/_pre.app
 
 cp "entry/build/default/outputs/default/entry-default-signed.hap" "dist/$NAME.hap"
-mkdir -p dist/upload && cp "dist/$NAME.app" "dist/upload/$NAME.app"
+mkdir -p dist/upload && cp "dist/$NAME.app" "dist/upload/$UNAME.app"
 
 for f in "./dist/$NAME.hap" "./dist/$NAME.app"; do
   "$J" -jar "$SIGN_TOOL" verify-app -inFile "$f" -outCertChain "$TMPDIR/v.cer" -outProfile "$TMPDIR/v.p7b" | grep -E "Verify success|verify-app"

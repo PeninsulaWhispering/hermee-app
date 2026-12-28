@@ -108,7 +108,7 @@ def banner(out_path):
     f_eyebrow = font(24, True)
     d.rounded_rectangle([P(x), P(150), P(x + 46), P(150 + 5)], radius=P(3), fill=ACCENT)
     d.text((P(x), P(122)), 'HARMONYOS  ·  ARKTS 原生', font=f_eyebrow, fill=ACCENT)
-    d.text((P(x), P(196)), '鹤觅Agent', font=font(104, True), fill=INK)
+    d.text((P(x), P(196)), 'Hermee', font=font(104, True), fill=INK)
     d.text((P(x), P(330)), '连接你自己部署的 Hermes Agent 网关', font=font(38, False), fill=INK)
     d.text((P(x), P(386)), '在手机上随时与 AI 助手对话', font=font(38, False), fill=INK)
     f_chip = font(24, False)
@@ -120,7 +120,7 @@ def banner(out_path):
     for t in ['不收集个人信息', '无广告与统计 SDK']:
         n = chip(d, P(x) + cw, P(546), t, f_chip, fg=(31, 88, 200), bg=(238, 245, 255), border=(204, 222, 252))
         cw += n + P(14)
-    d.text((P(x), P(640)), '开源 · MIT  ·  github.com/PeninsulaWhispering/hermee-app',
+    d.text((P(x), P(640)), '开源 · Apache-2.0  ·  github.com/PeninsulaWhispering/hermee-app',
            font=font(26, False), fill=SUB)
 
     # 右侧三台手机（扇形：左后 会话列表 / 中 对话页 / 右后 外观页；不用连接页截图，避免露出旧示例内网 IP）
