@@ -120,8 +120,8 @@ def banner(out_path):
     for t in ['不收集个人信息', '无广告与统计 SDK']:
         n = chip(d, P(x) + cw, P(546), t, f_chip, fg=(31, 88, 200), bg=(238, 245, 255), border=(204, 222, 252))
         cw += n + P(14)
-    d.text((P(x), P(640)), '开源 · Apache-2.0  ·  github.com/PeninsulaWhispering/hermee-app',
-           font=font(26, False), fill=SUB)
+    d.text((P(x), P(632)), '开源 · Apache-2.0', font=font(24, False), fill=SUB)
+    d.text((P(x), P(672)), 'github.com/PeninsulaWhispering/hermee-app', font=font(24, False), fill=SUB)
 
     # 右侧三台手机（扇形：左后 会话列表 / 中 对话页 / 右后 外观页；不用连接页截图，避免露出旧示例内网 IP）
     place_phone(c, 'raw_sessions.jpeg', 992, 520, 286, angle=8)
@@ -139,7 +139,7 @@ def showcase(out_path):
         ('raw_appearance.jpeg', 318, 392, 3, 300),
         ('raw_sessions.jpeg', 636, 382, 3, 292),
         ('raw_chat.jpeg', 956, 374, 0, 316),
-        ('raw_consent.jpeg', 1280, 392, -3, 300),
+        ('raw_about.jpeg', 1280, 392, -3, 300),
     ]
     for raw, cx, cy, ang, iw in phones:
         place_phone(c, raw, cx, cy, iw, angle=ang)
