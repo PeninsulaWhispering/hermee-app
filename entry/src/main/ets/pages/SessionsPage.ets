@@ -5,7 +5,7 @@ import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp, 
 import common from '@ohos.app.ability.common';
 import promptAction from '@ohos.promptAction';
 import { getServer, getCookie, getUsername, clearSession, getSeenCounts, setSeenCount,
-  getArchivedList, setArchivedList, getSidebarView } from '../common/Prefs';
+  getArchivedList, setArchivedList, getSidebarView, getFootprint, setFootprint } from '../common/Prefs';
 import { ApiClient, FsEntry } from '../net/HttpClient';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { Gateway } from '../net/Gateway';
@@ -106,6 +106,9 @@ struct SessionsPage {
   @State heatLoading: boolean = false;
   @State heatCounts: Record<string, number> = {} as Record<string, number>;
   @State heatDays: number = 0;
+  /** M226：来过足迹（本地累计，不随归档/删除会话缩水）：key='v:'+日号 或 's:'+会话id → 日号 */
+  private footprint: Record<string, string> = {} as Record<string, string>;
+  @State footDays: number = 0;
   private client: ApiClient | null = null;
   private ctx: common.Context | null = null;
   // 系统深浅色切换（EntryAbility 配置更新）→ 跟随系统时即时重刷
@@ -154,6 +157,7 @@ struct SessionsPage {
       return;
     }
     await this.loadArchived();
+    await this.loadFootprint();
     this.failStreak = 0;
     this.failSince = 0;
     // M201：切页重建时 AppStorage 里可能残留上次的 'off'（旧页面失败/登出遗留）——
@@ -2729,17 +2733,81 @@ struct SessionsPage {
     this.selectedIds = [];
   }
 
-  /** 去过多少天（按本地时区日号去重） */
+  /** 去过多少天（M226：本地累计口径——按日号去重，只增不减，不受归档/删除会话影响） */
   private daysCount(): number {
-    const days: Record<string, boolean> = {} as Record<string, boolean>;
-    for (const s of this.sessions) {
-      const ep = this.epochOf(s);
-      if (ep <= 0) {
-        continue;
+    return this.footDays;
+  }
+
+  private async loadFootprint(): Promise<void> {
+    if (this.ctx === null) {
+      return;
+    }
+    try {
+      const raw = await getFootprint(this.ctx);
+      const parsed = JSON.parse(raw) as Record<string, string>;
+      if (parsed !== null && parsed !== undefined) {
+        this.footprint = parsed;
       }
-      days[this.dayKey(new Date(ep * 1000))] = true;
+    } catch (e) {
+      this.footprint = {} as Record<string, string>;
+    }
+    this.footDays = this.footDaysOf();
+  }
+
+  private footDaysOf(): number {
+    const days: Record<string, boolean> = {} as Record<string, boolean>;
+    const keys = Object.keys(this.footprint);
+    for (const k of keys) {
+      days[this.footprint[k]] = true;
     }
     return Object.keys(days).length;
+  }
+
+  /** M226：把今天的访问、当前列表与已归档会话的日期并入本地足迹并落盘（旧足迹里的日子原样保留） */
+  private async mergeFootprint(live: Array<SessionInfo>): Promise<void> {
+    if (this.ctx === null) {
+      return;
+    }
+    const fp: Record<string, string> = {} as Record<string, string>;
+    const todayK = this.dayKey(new Date());
+    fp['v:' + todayK] = todayK;
+    for (const s of live) {
+      const ep = this.epochOf(s);
+      if (ep > 0) {
+        fp['s:' + s.sessionId] = this.dayKey(new Date(ep * 1000));
+      }
+    }
+    for (const a of this.archived) {
+      const lat = a.lastActiveAt !== undefined ? a.lastActiveAt : '';
+      const t = Date.parse(lat);
+      if (!isNaN(t)) {
+        fp['s:' + a.id] = this.dayKey(new Date(t));
+      }
+    }
+    const oldKeys = Object.keys(this.footprint);
+    for (const k of oldKeys) {
+      if (fp[k] === undefined) {
+        fp[k] = this.footprint[k];
+      }
+    }
+    let changed = oldKeys.length !== Object.keys(fp).length;
+    if (!changed) {
+      for (const k of Object.keys(fp)) {
+        if (this.footprint[k] !== fp[k]) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    this.footprint = fp;
+    this.footDays = this.footDaysOf();
+    if (changed) {
+      try {
+        await setFootprint(this.ctx, JSON.stringify(fp));
+      } catch (e) {
+        // 忽略
+      }
+    }
   }
 
   private dayKey(d: Date): string {
@@ -2751,27 +2819,19 @@ struct SessionsPage {
   private openHeatmap(): void {
     this.heatOpen = true;
     this.heatLoading = true;
-    // M66：足迹热力与主页「来过 N 天」同源同口径——直接用当前可见会话（this.sessions，已排除归档），
-    // 与 daysCount() 完全一致，不再另拉一份 100 条（其中含归档）导致两边天数对不上
+    // M226：足迹热力与主页「来过 N 天」同源同口径——都读本地累计足迹（含已归档/已删除会话的日子）
     const counts: Record<string, number> = {} as Record<string, number>;
-    let days = 0;
-    for (const s of this.sessions) {
-      if (this.isArchivedId(s.sessionId)) {
-        continue;
-      }
-      const ep = this.epochOf(s);
-      if (ep <= 0) {
-        continue;
-      }
-      const k = this.dayKey(new Date(ep * 1000));
-      const cur = counts[k] !== undefined ? counts[k] : 0;
-      if (cur === 0) {
-        days++;
-      }
-      counts[k] = cur + 1;
+    for (const k of Object.keys(this.footprint)) {
+      const dk = this.footprint[k];
+      const cur = counts[dk] !== undefined ? counts[dk] : 0;
+      counts[dk] = cur + 1;
+    }
+    const todayK = this.dayKey(new Date());
+    if (counts[todayK] === undefined) {
+      counts[todayK] = 1;
     }
     this.heatCounts = counts;
-    this.heatDays = days;
+    this.heatDays = Object.keys(counts).length;
     this.heatLoading = false;
   }
 
@@ -2853,6 +2913,7 @@ struct SessionsPage {
       for (const s0 of this.sessions) {
         prevRun[s0.sessionId] = s0.running;
       }
+      await this.mergeFootprint(all);
       this.sessions = all.filter((s: SessionInfo): boolean => hidden[s.sessionId] !== true)
         .map((s: SessionInfo): SessionInfo => {
           return {

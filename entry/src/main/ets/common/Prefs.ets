@@ -340,6 +340,16 @@ export async function setArchivedList(context: common.Context, json: string): Pr
   await put(context, 'archive.list', json);
 }
 
+/** M226：来过足迹（本地累计 JSON：{ 'v:YYYY-MM-DD'|'s:<sessionId>': 'YYYY-MM-DD' }）——不随归档/删除会话缩水 */
+export async function getFootprint(context: common.Context): Promise<string> {
+  const p = await pref(context);
+  return await p.get('footprint.v1', '{}') as string;
+}
+
+export async function setFootprint(context: common.Context, json: string): Promise<void> {
+  await put(context, 'footprint.v1', json);
+}
+
 /** M113：助手回复尾部 meta（时长·步数·tokens）本地缓存（JSON: {sid|hash: meta}）——历史接口不带 usage，重开会话靠它还原 */
 export async function getChatMetaAll(context: common.Context): Promise<string> {
   const p = await pref(context);
