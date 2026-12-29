@@ -743,9 +743,9 @@ struct CronDetailPage {
                 Row({ space: 8 }) {
                   Button(this.job!.enabled ? '暂停' : '恢复')
                     .fontSize(14 * this.fontScale)
-                    // 原为浅青底 + 强调色文字，跟白卡片几乎融在一起看不清 → 改成实底白字
-                    .fontColor('#FFFFFF')
-                    .backgroundColor(this.job!.enabled ? '#1D4ED8' : '#5B6472')
+                    // 与「立即运行」同底色同字色，用户要求两个按钮一致
+                    .fontColor(AppTheme.onAccent())
+                    .backgroundColor(this.acc)
                     .height(40)
                     .borderRadius(20)
                     .layoutWeight(1)

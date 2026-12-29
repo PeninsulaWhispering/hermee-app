@@ -199,13 +199,14 @@ FEATURES = [
     ('raw_models.jpeg', '模型设置', '主模型 + 备用模型链自动兜底'),
     ('raw_usage.jpeg', '用量统计', '按日 token / 按模型费用一目了然'),
     ('raw_cron.jpeg', '例行任务', '到点让智能体自动干完把结果送回来'),
+    ('raw_subagents.jpeg', '子智能体并行', '一句话派 3 个子智能体同时干，完成后自动汇总'),
 ]
 
 
 def features(out_path):
-    w, cols, rows = 1600, 4, 2
-    header_h, cell_w, gap_x, gap_y = 176, 380, 0, 0
-    inner_w, phone_h = 290, round(290 * 2832 / 1316) + 28
+    w, cols, rows = 1600, 3, 3
+    header_h, cell_w, gap_x, gap_y = 176, 1600 // cols, 0, 0
+    inner_w, phone_h = 300, round(300 * 2832 / 1316) + 28
     label_block, top_pad, bot_pad = 96, 28, 46
     row_h = phone_h + label_block + 40
     h = header_h + top_pad + rows * row_h + bot_pad
@@ -214,9 +215,9 @@ def features(out_path):
     # 头部
     d.rounded_rectangle([P(90), P(50), P(136), P(55)], radius=P(3), fill=ACCENT)
     d.text((P(90), P(72)), '特色功能', font=font(54, True), fill=INK)
-    d.text((P(90), P(142)), '不只是聊天：文件树 · 滑动操作 · 审批模式 · 会话搜索 · 模型设置 · 用量统计 · 例行任务',
+    d.text((P(90), P(142)), '不只是聊天：文件树 · 滑动操作 · 审批模式 · 子智能体 · 会话搜索 · 模型设置 · 用量统计 · 例行任务',
            font=font(24, False), fill=SUB)
-    # 4x2 网格
+    # 3x3 网格
     for i, (raw, title, desc) in enumerate(FEATURES):
         r, col = divmod(i, cols)
         cx = (w - cols * cell_w) // 2 + col * cell_w + cell_w // 2
