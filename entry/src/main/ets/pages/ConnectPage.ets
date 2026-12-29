@@ -11,6 +11,11 @@ import { hostOf, isPrivateHost, transportVerdict, isInsecurePrivate } from '../n
 import { ApiClient, normalizeServer } from '../net/HttpClient';
 import { LoginResult } from '../model/Types';
 import { AppTheme } from '../common/AppTheme';
+import {
+  DARK_PAGE, LIGHT_PAGE, DARK_CARD, LIGHT_CARD, DARK_CARD_BORDER, LIGHT_CARD_BORDER,
+  DARK_TEXT, LIGHT_TEXT, DARK_TEXT_SUB, LIGHT_TEXT_SUB, DARK_CHIP_BG, LIGHT_CHIP_BG,
+  DARK_INPUT_BG, LIGHT_INPUT_BG, DerivedTokens, deriveTokens
+} from '../common/theme';
 import { resetGateway } from '../store/AppSession';
 import promptAction from '@ohos.promptAction';
 import { vibrator } from '@kit.SensorServiceKit';
@@ -67,6 +72,28 @@ struct ConnectPage {
   onThemeTick(): void {
     this.dark = AppTheme.isDark();
   }
+
+  // 主题色统一走这里（全部读 this.dark，@State 响应式）：
+  // 原先后台/系统切换深浅色时，部分节点读静态 AppTheme.*，部分读 this.dark，会造成深色输入框配浅色卡片这类混色
+  private cPageBg(): string { return this.dark ? DARK_PAGE : LIGHT_PAGE; }
+  private cCardBg(): string { return this.dark ? DARK_CARD : LIGHT_CARD; }
+  private cCardBorder(): string { return this.dark ? DARK_CARD_BORDER : LIGHT_CARD_BORDER; }
+  private cTextMain(): string { return this.dark ? DARK_TEXT : LIGHT_TEXT; }
+  private cTextSub(): string { return this.dark ? DARK_TEXT_SUB : LIGHT_TEXT_SUB; }
+  private cChipBg(): string { return this.dark ? DARK_CHIP_BG : LIGHT_CHIP_BG; }
+  private cInputBg(): string { return this.dark ? DARK_INPUT_BG : LIGHT_INPUT_BG; }
+  private tkCacheKey: string = '';
+  private tkCacheVal: DerivedTokens = deriveTokens(AppTheme.accentRaw(), false);
+  private cTk(): DerivedTokens {
+    const k: string = (this.dark ? 'd' : 'l') + AppTheme.accentRaw();
+    if (this.tkCacheKey !== k) {
+      this.tkCacheKey = k;
+      this.tkCacheVal = deriveTokens(AppTheme.accentRaw(), this.dark);
+    }
+    return this.tkCacheVal;
+  }
+  private cAccent(): string { return this.cTk().accent; }
+  private cOnAccent(): string { return this.cTk().onAccent; }
   @State statusProbed: boolean = AppStorage.Get<boolean>('hermes.connProbed') ?? false;
   // M74：密码明文/密文切换（替代内置显示密码图标）
   @State pwdVisible: boolean = false;
@@ -212,12 +239,12 @@ struct ConnectPage {
             Text('鹤觅')
               .fontSize(28)
               .fontWeight(FontWeight.Bold)
-              .fontColor(AppTheme.textMain())
+              .fontColor(this.cTextMain())
           }
           .alignItems(VerticalAlign.Center)
           Text('连接你的 Hermes 网关')
             .fontSize(13)
-            .fontColor(AppTheme.textSub())
+            .fontColor(this.cTextSub())
         }
         .margin({ top: 36, bottom: 18 })
 
@@ -226,14 +253,14 @@ struct ConnectPage {
           // M217：两行放进同一个 Start 对齐的 Column，指示点垂直对齐（原来两行各自居中，圆点 x 错位）
           Column() {
             Row({ space: 6 }) {
-              Circle({ width: 8, height: 8 }).fill(this.gatewayRunning ? (this.dark ? '#22C55E' : '#15803D') : AppTheme.textSub())
+              Circle({ width: 8, height: 8 }).fill(this.gatewayRunning ? (this.dark ? '#22C55E' : '#15803D') : this.cTextSub())
               Text(this.gatewayRunning ? '网关在线' : '网关未运行')
                 .fontSize(12)
-                .fontColor(this.gatewayRunning ? (this.dark ? '#22C55E' : '#15803D') : AppTheme.textSub())
+                .fontColor(this.gatewayRunning ? (this.dark ? '#22C55E' : '#15803D') : this.cTextSub())
               if (this.statusVersion.length > 0) {
                 Text('v' + this.statusVersion)
                   .fontSize(12)
-                  .fontColor(AppTheme.textSub())
+                  .fontColor(this.cTextSub())
               }
             }
             .alignItems(VerticalAlign.Center)
@@ -243,7 +270,7 @@ struct ConnectPage {
               Circle({ width: 8, height: 8 }).fill(this.linkStateColor())
               Text('连接状态')
                 .fontSize(12)
-                .fontColor(AppTheme.textSub())
+                .fontColor(this.cTextSub())
               Text(this.linkStateLabel())
                 .fontSize(12)
                 .fontColor(this.linkStateColor())
@@ -260,14 +287,14 @@ struct ConnectPage {
           Row() {
             Text('服务器')
               .fontSize(12)
-              .fontColor(AppTheme.textSub())
+              .fontColor(this.cTextSub())
             Blank()
             Button(this.scanning ? '扫描中…' : '扫描局域网')
               .fontSize(12)
               .height(28)
               .padding({ left: 12, right: 12 })
-              .fontColor(AppTheme.accent())
-              .backgroundColor(AppTheme.chipBg())
+              .fontColor(this.cAccent())
+              .backgroundColor(this.cChipBg())
               .borderRadius(14)
               .enabled(!this.scanning)
               .onClick(() => {
@@ -282,7 +309,7 @@ struct ConnectPage {
           Row({ space: 8 }) {
             Text('地址')
               .fontSize(14)
-              .fontColor(AppTheme.textSub())
+              .fontColor(this.cTextSub())
               .width(40)
             // M213：http / https 分段切换（默认 http；也可直接在地址框输入完整带 scheme 地址）
             Row({ space: 2 }) {
@@ -290,8 +317,8 @@ struct ConnectPage {
                 Text(sc)
                   .fontSize(11.5)
                   .fontWeight(this.scheme === sc ? FontWeight.Medium : FontWeight.Normal)
-                  .fontColor(this.scheme === sc ? AppTheme.onAccent() : AppTheme.textSub())
-                  .backgroundColor(this.scheme === sc ? AppTheme.accent() : Color.Transparent)
+                  .fontColor(this.scheme === sc ? this.cOnAccent() : this.cTextSub())
+                  .backgroundColor(this.scheme === sc ? this.cAccent() : Color.Transparent)
                   .padding({ left: 7, right: 7, top: 6, bottom: 6 })
                   .borderRadius(8)
                   .onClick(() => {
@@ -301,8 +328,8 @@ struct ConnectPage {
             }
             .padding(2)
             .borderRadius(10)
-            .backgroundColor(AppTheme.chipBg())
-            .border({ width: 1, color: AppTheme.cardBorder() })
+            .backgroundColor(this.cChipBg())
+            .border({ width: 1, color: this.cCardBorder() })
             .alignItems(VerticalAlign.Center)
             TextInput({ text: this.hostText, placeholder: '192.168.1.100' })
               .enableAutoFill(false)
@@ -310,11 +337,11 @@ struct ConnectPage {
               .height(44)
               .fontSize(15)
               .borderRadius(12)
-              .fontColor(AppTheme.textMain())
-              .placeholderColor(AppTheme.textSub())
-              .caretColor(AppTheme.accent())
-              .backgroundColor(AppTheme.inputBg())
-              .border({ width: 1, color: AppTheme.cardBorder() })
+              .fontColor(this.cTextMain())
+              .placeholderColor(this.cTextSub())
+              .caretColor(this.cAccent())
+              .backgroundColor(this.cInputBg())
+              .border({ width: 1, color: this.cCardBorder() })
               .onChange((v: string) => {
                 this.hostText = v;
                 const low = v.trim().toLowerCase();
@@ -332,7 +359,7 @@ struct ConnectPage {
           Row({ space: 8 }) {
             Text('端口')
               .fontSize(14)
-              .fontColor(AppTheme.textSub())
+              .fontColor(this.cTextSub())
               .width(40)
             TextInput({ text: this.portText, placeholder: '9120' })
               .type(InputType.Number)
@@ -341,11 +368,11 @@ struct ConnectPage {
               .height(44)
               .fontSize(15)
               .borderRadius(12)
-              .fontColor(AppTheme.textMain())
-              .placeholderColor(AppTheme.textSub())
-              .caretColor(AppTheme.accent())
-              .backgroundColor(AppTheme.inputBg())
-              .border({ width: 1, color: AppTheme.cardBorder() })
+              .fontColor(this.cTextMain())
+              .placeholderColor(this.cTextSub())
+              .caretColor(this.cAccent())
+              .backgroundColor(this.cInputBg())
+              .border({ width: 1, color: this.cCardBorder() })
               .onChange((v: string) => {
                 this.portText = v;
               })
@@ -357,7 +384,7 @@ struct ConnectPage {
           Row({ space: 8 }) {
             Text('账户')
               .fontSize(14)
-              .fontColor(AppTheme.textSub())
+              .fontColor(this.cTextSub())
               .width(40)
             TextInput({ text: this.username, placeholder: '用户名' })
               .contentType(ContentType.USER_NAME)
@@ -366,11 +393,11 @@ struct ConnectPage {
               .height(44)
               .fontSize(15)
               .borderRadius(12)
-              .fontColor(AppTheme.textMain())
-              .placeholderColor(AppTheme.textSub())
-              .caretColor(AppTheme.accent())
-              .backgroundColor(AppTheme.inputBg())
-              .border({ width: 1, color: AppTheme.cardBorder() })
+              .fontColor(this.cTextMain())
+              .placeholderColor(this.cTextSub())
+              .caretColor(this.cAccent())
+              .backgroundColor(this.cInputBg())
+              .border({ width: 1, color: this.cCardBorder() })
               .onChange((v: string) => {
                 this.username = v;
               })
@@ -382,7 +409,7 @@ struct ConnectPage {
           Row({ space: 8 }) {
             Text('密码')
               .fontSize(14)
-              .fontColor(AppTheme.textSub())
+              .fontColor(this.cTextSub())
               .width(40)
             // M74/M75：回到输入框内图标形态——内置图标深色不反色，改为框内右侧自绘眼睛图标（随主题次级灰）
             Stack({ alignContent: Alignment.End }) {
@@ -396,17 +423,17 @@ struct ConnectPage {
                 .fontSize(15)
                 .borderRadius(12)
                 .padding({ right: 38 })
-                .fontColor(AppTheme.textMain())
-                .placeholderColor(AppTheme.textSub())
-                .caretColor(AppTheme.accent())
-                .backgroundColor(AppTheme.inputBg())
-                .border({ width: 1, color: AppTheme.cardBorder() })
+                .fontColor(this.cTextMain())
+                .placeholderColor(this.cTextSub())
+                .caretColor(this.cAccent())
+                .backgroundColor(this.cInputBg())
+                .border({ width: 1, color: this.cCardBorder() })
                 .onChange((v: string) => {
                   this.password = v;
                 })
               SymbolGlyph(this.pwdVisible ? $r('sys.symbol.eye') : $r('sys.symbol.eye_slash'))
                 .fontSize(18)
-                .fontColor([AppTheme.textSub()])
+                .fontColor([this.cTextSub()])
                 .padding({ right: 12, top: 12, bottom: 12, left: 8 })
                 .onClick(() => {
                   this.pwdVisible = !this.pwdVisible;
@@ -425,8 +452,8 @@ struct ConnectPage {
               .height(46)
               .fontSize(16)
               .fontWeight(FontWeight.Medium)
-              .fontColor(AppTheme.onAccent())
-              .backgroundColor(AppTheme.accent())
+              .fontColor(this.cOnAccent())
+              .backgroundColor(this.cAccent())
               .borderRadius(12)
               .enabled(!this.busy)
               .opacity(this.busy ? 0.6 : 1)
@@ -437,8 +464,8 @@ struct ConnectPage {
               .width(76)
               .height(46)
               .fontSize(14)
-              .fontColor(AppTheme.accent())
-              .backgroundColor(AppTheme.chipBg())
+              .fontColor(this.cAccent())
+              .backgroundColor(this.cChipBg())
               .borderRadius(12)
               .enabled(!this.busy)
               .onClick(() => {
@@ -450,7 +477,7 @@ struct ConnectPage {
           if (this.statusText.length > 0) {
             Text(this.statusText)
               .fontSize(13)
-              .fontColor(this.statusErr ? (this.dark ? '#F87171' : '#B42318') : AppTheme.textSub())
+              .fontColor(this.statusErr ? (this.dark ? '#F87171' : '#B42318') : this.cTextSub())
               .margin({ top: 12 })
               .width('100%')
               .textAlign(TextAlign.Center)
@@ -458,8 +485,8 @@ struct ConnectPage {
         }
         .padding(16)
         .borderRadius(18)
-        .backgroundColor(AppTheme.cardBg())
-        .border({ width: 1, color: AppTheme.cardBorder() })
+        .backgroundColor(this.cCardBg())
+        .border({ width: 1, color: this.cCardBorder() })
         .width('100%')
         .alignItems(HorizontalAlign.Start)
 
@@ -469,7 +496,7 @@ struct ConnectPage {
             // M71：标题格式与「服务器」块一致（12 号次级色），五角星移到每条收藏左侧
             Text('已收藏')
               .fontSize(12)
-              .fontColor(AppTheme.textSub())
+              .fontColor(this.cTextSub())
               .alignSelf(ItemAlign.Start)
               .margin({ bottom: 6 })
 
@@ -484,12 +511,12 @@ struct ConnectPage {
                     Column({ space: 2 }) {
                       Text(c.name.length > 0 ? c.name : (c.username + ' @ ' + c.server))
                         .fontSize(14)
-                        .fontColor(AppTheme.textMain())
+                        .fontColor(this.cTextMain())
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                       Text(c.name.length > 0 ? (c.username + ' @ ' + c.server) : '点击直接连接')
                         .fontSize(11)
-                        .fontColor(AppTheme.textSub())
+                        .fontColor(this.cTextSub())
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                     }
@@ -500,8 +527,8 @@ struct ConnectPage {
                   .height(60)
                   .padding({ left: 12, right: 12 })
                   .borderRadius(12)
-                  .backgroundColor(AppTheme.inputBg())
-                  .border({ width: 1, color: AppTheme.cardBorder() })
+                  .backgroundColor(this.cInputBg())
+                  .border({ width: 1, color: this.cCardBorder() })
                   .enabled(!this.busy)
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
                   .gesture(
@@ -536,8 +563,8 @@ struct ConnectPage {
           }
           .padding(16)
           .borderRadius(18)
-          .backgroundColor(AppTheme.cardBg())
-          .border({ width: 1, color: AppTheme.cardBorder() })
+          .backgroundColor(this.cCardBg())
+          .border({ width: 1, color: this.cCardBorder() })
           .width('100%')
           .alignItems(HorizontalAlign.Start)
           .margin({ top: 12 })
@@ -553,7 +580,7 @@ struct ConnectPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppTheme.pageBg())
+    .backgroundColor(this.cPageBg())
     .padding({ top: this.topInset() })
     // M35：底部悬浮三键（覆盖在内容之上）；M175：输入法弹出时隐藏（否则会被顶到输入法上方）
     if (this.kbHeight <= 0) {
@@ -589,7 +616,7 @@ struct ConnectPage {
             Text('发现局域网网关')
               .fontSize(17)
               .fontWeight(FontWeight.Bold)
-              .fontColor(AppTheme.textMain())
+              .fontColor(this.cTextMain())
           }
           .width('100%')
           .alignItems(VerticalAlign.Center)
@@ -598,11 +625,11 @@ struct ConnectPage {
               LoadingProgress()
                 .width(18)
                 .height(18)
-                .color(AppTheme.accent())
+                .color(this.cAccent())
             }
             Text(this.scanMsg.length > 0 ? this.scanMsg : '扫描同一 Wi-Fi 下的鹤觅网关，点一条填入服务器地址')
               .fontSize(12)
-              .fontColor(AppTheme.textSub())
+              .fontColor(this.cTextSub())
               .layoutWeight(1)
           }
           .width('100%')
@@ -617,22 +644,22 @@ struct ConnectPage {
                     Column({ space: 2 }) {
                       Text(d.host + ':' + d.port.toString())
                         .fontSize(14)
-                        .fontColor(AppTheme.textMain())
+                        .fontColor(this.cTextMain())
                       Text((d.running ? '网关在线' : '网关未运行') + (d.version.length > 0 ? ' · v' + d.version : ''))
                         .fontSize(11)
-                        .fontColor(AppTheme.textSub())
+                        .fontColor(this.cTextSub())
                     }
                     .alignItems(HorizontalAlign.Start)
                     .layoutWeight(1)
                     SymbolGlyph($r('sys.symbol.chevron_right'))
                       .fontSize(14)
-                      .fontColor([AppTheme.textSub()])
+                      .fontColor([this.cTextSub()])
                   }
                   .width('100%')
                   .padding({ left: 12, right: 12, top: 8, bottom: 8 })
                   .borderRadius(12)
-                  .backgroundColor(AppTheme.inputBg())
-                  .border({ width: 1, color: AppTheme.cardBorder() })
+                  .backgroundColor(this.cInputBg())
+                  .border({ width: 1, color: this.cCardBorder() })
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
                   .onClick(() => {
                     this.pickLanDev(d);
@@ -649,8 +676,8 @@ struct ConnectPage {
           Row({ space: 10 }) {
             Button(this.scanning ? '扫描中…' : (this.lanDevices.length > 0 ? '重新扫描' : '开始扫描'))
               .fontSize(15)
-              .fontColor(AppTheme.accent())
-              .backgroundColor(AppTheme.chipBg())
+              .fontColor(this.cAccent())
+              .backgroundColor(this.cChipBg())
               .layoutWeight(1)
               .height(42)
               .borderRadius(21)
@@ -660,7 +687,7 @@ struct ConnectPage {
               })
             Button('关闭')
               .fontSize(15)
-              .fontColor(AppTheme.textMain())
+              .fontColor(this.cTextMain())
               .backgroundColor(this.dark ? '#2A3142' : '#EEF0F3')
               .layoutWeight(1)
               .height(42)
@@ -675,8 +702,8 @@ struct ConnectPage {
         .width('100%')
         .padding({ left: 16, right: 16, top: 16, bottom: 24 })
         .borderRadius({ topLeft: 20, topRight: 20 })
-        .backgroundColor(AppTheme.pageBg())
-        .border({ width: { top: 1 }, color: AppTheme.cardBorder() })
+        .backgroundColor(this.cPageBg())
+        .border({ width: { top: 1 }, color: this.cCardBorder() })
       }
       .width('100%')
       .height('100%')
@@ -689,19 +716,19 @@ struct ConnectPage {
           Text('重命名地址')
             .fontSize(17)
             .fontWeight(FontWeight.Bold)
-            .fontColor(AppTheme.textMain())
+            .fontColor(this.cTextMain())
           Text('起个好认的别名，例如「家里 NAS」')
             .fontSize(12)
-            .fontColor(AppTheme.textSub())
+            .fontColor(this.cTextSub())
           TextInput({ text: this.renameText, placeholder: '别名（留空则恢复显示账号 @ 地址）' })
             .enableAutoFill(false)
             .fontSize(15)
-            .fontColor(AppTheme.textMain())
-            .placeholderColor(AppTheme.textSub())
-            .caretColor(AppTheme.accent())
-            .backgroundColor(AppTheme.inputBg())
+            .fontColor(this.cTextMain())
+            .placeholderColor(this.cTextSub())
+            .caretColor(this.cAccent())
+            .backgroundColor(this.cInputBg())
             .borderRadius(12)
-            .border({ width: 1, color: AppTheme.cardBorder() })
+            .border({ width: 1, color: this.cCardBorder() })
             .height(42)
             .onChange((v: string) => {
               this.renameText = v;
@@ -719,8 +746,8 @@ struct ConnectPage {
               })
             Button('保存')
               .fontSize(15)
-              .fontColor(AppTheme.onAccent())
-              .backgroundColor(AppTheme.accent())
+              .fontColor(this.cOnAccent())
+              .backgroundColor(this.cAccent())
               .layoutWeight(1)
               .height(42)
               .borderRadius(21)
@@ -735,8 +762,8 @@ struct ConnectPage {
         .width('84%')
         .constraintSize({ maxWidth: 420 })
         .borderRadius(18)
-        .backgroundColor(AppTheme.cardBg())
-        .border({ width: 1, color: AppTheme.cardBorder() })
+        .backgroundColor(this.cCardBg())
+        .border({ width: 1, color: this.cCardBorder() })
         .shadow({ radius: 16, color: this.dark ? '#00000066' : '#00000026', offsetY: 4 })
         .onClick(() => {
         })
@@ -889,17 +916,17 @@ struct ConnectPage {
       Column() {
         SymbolGlyph($r('sys.symbol.square_and_pencil'))
           .fontSize(16)
-          .fontColor([AppTheme.onAccent()])
+          .fontColor([this.cOnAccent()])
         Text('重命名')
           .fontSize(11)
-          .fontColor(AppTheme.onAccent())
+          .fontColor(this.cOnAccent())
           .margin({ top: 3 })
       }
       .justifyContent(FlexAlign.Center)
       .width(60)
       .height(60)
       .borderRadius(18)
-      .backgroundColor(AppTheme.accent())
+      .backgroundColor(this.cAccent())
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
       .onClick(() => {
         this.openRename(idx);
