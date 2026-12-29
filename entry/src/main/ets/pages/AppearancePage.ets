@@ -277,6 +277,11 @@ struct AppearancePage {
     return h !== undefined ? h : 0;
   }
 
+  /** 主题变更后通知所有已加载页面（含关于页等）即时重读主题重绘 */
+  private bumpTheme(): void {
+    AppStorage.setOrCreate('themeTick', Date.now());
+  }
+
   private async saveAppearance(v: string): Promise<void> {
     this.appearance = v;
     if (this.ctx !== null) {
@@ -290,6 +295,7 @@ struct AppearancePage {
       this.dark = AppTheme.isDark();
       this.fontScale = AppTheme.fontScale();
       this.acc = AppTheme.accent();
+      this.bumpTheme();
     }
   }
 
@@ -358,6 +364,7 @@ struct AppearancePage {
       await AppTheme.load(this.ctx!);
       this.dark = AppTheme.isDark();
       this.acc = AppTheme.accent();
+      this.bumpTheme();
     }
   }
 
@@ -478,6 +485,7 @@ struct AppearancePage {
       this.dark = AppTheme.isDark();
       this.fontScale = AppTheme.fontScale();
       this.acc = AppTheme.accent();
+      this.bumpTheme();
     }
   }
 
@@ -1049,34 +1057,8 @@ struct AppearancePage {
             if (this.bubbleOn) {
               // 实时预览（手机窄屏：「我」/ HERMES 徽标作气泡头部行；我的气泡宽度自适应内容、靠右）
               Column({ space: 8 }) {
-                Column({ space: 4 }) {
-                  if (this.bubbleBadges) {
-                    Text('HERMES')
-                      .fontSize(9.5 * this.fontScale)
-                      .fontWeight(FontWeight.Bold)
-                      .letterSpacing(0.6)
-                      .fontColor('#FFFFFF')
-                      .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-                      .borderRadius(999)
-                      .linearGradient({ angle: 180, colors: [[over(this.bubbleAssistant, '#FFFFFF', 0.22), 0], [this.bubbleAssistant, 1]] })
-                      .border({ width: 1, color: argb(this.bubbleAssistant, 0.50) })
-                  }
-                  Text('好呀，几点出发？')
-                    .fontSize(13 * this.fontScale)
-                    .fontColor(this.cMain())
-                    .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-                    .borderRadius(14)
-                    .linearGradient({
-                      angle: 180,
-                      colors: [[argb(this.bubbleAssistant, this.dark ? 0.20 : 0.18), 0],
-                        [argb(this.bubbleAssistant, this.dark ? 0.10 : 0.09), 1]]
-                    })
-                    .border({ width: 1, color: argb(this.bubbleAssistant, 0.38) })
-                    .shadow({ radius: 8, color: argb(this.bubbleAssistant, this.dark ? 0.22 : 0.14), offsetX: 0, offsetY: 3 })
-                }
-                .alignItems(HorizontalAlign.Start)
-                .width('100%')
-
+                // 对话示例顺序：我的气泡在上、Hermes 的回复气泡在下（与真实对话的上下关系相反，
+                // 真实对话是「我」先发问、Hermes 后回复）
                 Column({ space: 4 }) {
                   if (this.bubbleBadges) {
                     Row() {
@@ -1106,6 +1088,34 @@ struct AppearancePage {
                   }
                   .width('100%')
                 }
+                .width('100%')
+
+                Column({ space: 4 }) {
+                  if (this.bubbleBadges) {
+                    Text('HERMES')
+                      .fontSize(9.5 * this.fontScale)
+                      .fontWeight(FontWeight.Bold)
+                      .letterSpacing(0.6)
+                      .fontColor('#FFFFFF')
+                      .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                      .borderRadius(999)
+                      .linearGradient({ angle: 180, colors: [[over(this.bubbleAssistant, '#FFFFFF', 0.22), 0], [this.bubbleAssistant, 1]] })
+                      .border({ width: 1, color: argb(this.bubbleAssistant, 0.50) })
+                  }
+                  Text('好呀，几点出发？')
+                    .fontSize(13 * this.fontScale)
+                    .fontColor(this.cMain())
+                    .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+                    .borderRadius(14)
+                    .linearGradient({
+                      angle: 180,
+                      colors: [[argb(this.bubbleAssistant, this.dark ? 0.20 : 0.18), 0],
+                        [argb(this.bubbleAssistant, this.dark ? 0.10 : 0.09), 1]]
+                    })
+                    .border({ width: 1, color: argb(this.bubbleAssistant, 0.38) })
+                    .shadow({ radius: 8, color: argb(this.bubbleAssistant, this.dark ? 0.22 : 0.14), offsetX: 0, offsetY: 3 })
+                }
+                .alignItems(HorizontalAlign.Start)
                 .width('100%')
               }
               .width('100%')

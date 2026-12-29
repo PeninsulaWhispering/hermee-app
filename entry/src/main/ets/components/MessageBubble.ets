@@ -179,39 +179,6 @@ export struct MessageBubble {
     });
   }
 
-  @Builder
-  userMenu() {
-    Menu() {
-      MenuItem({ content: '复制全文' })
-        .onClick(() => {
-          if (this.group !== null && this.group.rows.length > 0) {
-            this.copyText(this.group.rows[0].text);
-          }
-        })
-      if (this.onEditUser !== null) {
-        MenuItem({ content: '编辑后重发' })
-          .onClick(() => {
-            if (this.group !== null && this.onEditUser !== null) {
-              this.onEditUser(this.group.startIdx);
-            }
-          })
-      }
-    }
-  }
-
-  @Builder
-  assistantMenu() {
-    Menu() {
-      MenuItem({ content: '复制全文' })
-        .onClick(() => {
-          const all = this.assistantText();
-          if (all.length > 0) {
-            this.copyText(all);
-          }
-        })
-    }
-  }
-
   /** 用户消息纯文本高亮分段（不用 Markdown 解析，防误伤用户输入语法） */
   private hlSegs(text: string): Array<HlSeg> {
     const out: Array<HlSeg> = [];
@@ -372,7 +339,7 @@ export struct MessageBubble {
               this.userHlText(this.group!.rows[0].text)
             }
             .lineHeight(22 * this.fontScale)
-            .bindContextMenu(this.userMenu, ResponseType.LongPress)
+            .copyOption(CopyOptions.LocalDevice)
             .onClick(() => {
               this.userTimeOpen = !this.userTimeOpen;
             })
@@ -409,7 +376,7 @@ export struct MessageBubble {
             this.userHlText(this.group!.rows[0].text)
           }
           .lineHeight(22 * this.fontScale)
-          .bindContextMenu(this.userMenu, ResponseType.LongPress)
+          .copyOption(CopyOptions.LocalDevice)
           .padding({ left: 14, right: 14, top: 9, bottom: 9 })
           .borderRadius(18)
           .backgroundColor(this.userBg)
@@ -529,7 +496,6 @@ export struct MessageBubble {
               .alignItems(HorizontalAlign.Start)
               .width('100%')
               .margin({ bottom: 2 })
-              .bindContextMenu(this.assistantMenu, ResponseType.LongPress)
             } else {
               // M123：正文未出时不再显示单个「…」，改三点脉冲动画（呼吸波纹）
               Row() {
@@ -537,7 +503,6 @@ export struct MessageBubble {
               }
               .width('100%')
               .padding({ left: 2, top: 6, bottom: 8 })
-              .bindContextMenu(this.assistantMenu, ResponseType.LongPress)
             }
           }
         } else if (r.kind === 'notice') {
@@ -691,7 +656,6 @@ export struct MessageBubble {
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')
-    .bindContextMenu(this.assistantMenu, ResponseType.LongPress)
   }
 
   /** 组内用于分叉的消息 id（优先最后一个 assistant 行） */

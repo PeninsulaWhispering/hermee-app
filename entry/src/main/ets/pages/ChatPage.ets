@@ -10,8 +10,6 @@ import { GatewayEvent, ServerRequest } from '../net/WsClient';
 import { ensureGateway, getGateway, setLastPick, getLastPick } from '../store/AppSession';
 import { DerivedTokens, argb } from '../common/theme';
 import { AppTheme } from '../common/AppTheme';
-import { notifyKind } from '../common/Notifier';
-import { setBgTurnActive } from '../common/BgTask';
 import { VoiceRecognizer } from '../common/VoiceRecognizer';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { camera, cameraPicker } from '@kit.CameraKit';
@@ -429,12 +427,6 @@ struct ChatPage {
     };
   }
 
-  /** 批D：后台通知（App 前台时 Notifier 内部拦下；正文截 60 字） */
-  private notifyBg(kind: string, body: string): void {
-    const short = body.length > 60 ? body.substring(0, 60) : body;
-    notifyKind(kind, this.sessionId, short);
-  }
-
   /** §8.1：canonical 事件 + settled 关卡 */
   private handleEvent(e: GatewayEvent): void {
     this.lastEvtAt = Date.now();
@@ -455,18 +447,11 @@ struct ChatPage {
     }
     if (t === 'approval.request') {
       this.openApprovalFromPayload(p, '');
-      this.notifyBg('approval', this.approval !== null ? this.approval!.command : '');
       return;
     }
     if (t === 'clarify.request') {
       this.openClarifyFromPayload(p, '');
-      this.notifyBg('clarify', this.clarify !== null ? this.clarify!.question : '');
       return;
-    }
-    if (t === 'message.complete') {
-      // 批D：turn 生成完成 → 后台通知「回复完成」
-      const doneText = typeof p['text'] === 'string' ? p['text'] as string : '';
-      this.notifyBg('complete', doneText);
     }
     if (t === 'message.start') {
       // M142：新一轮开始——清掉上一轮已结束的子代理行，仍在跑的保留（桌面 pruneFinishedSessionSubagents 同口径）
@@ -617,7 +602,6 @@ struct ChatPage {
     }
     if (r.method === 'approval') {
       this.openApprovalFromPayload(r.params, r.id);
-      this.notifyBg('approval', this.approval !== null ? this.approval!.command : '');
     } else if (r.method === 'clarify') {
       // M112：批量提问（questions[]，答案按 qid 回传）——不再只取 questions[0]
       this.openClarifyFromPayload(r.params, r.id);
@@ -1904,8 +1888,6 @@ struct ChatPage {
 
   /** M57：一轮结束即刷新已读水位；M124：生成中显隐延迟与呼吸灯已随顶栏指示器移除，只留轮次运行态监听 */
   private onRunningChange(): void {
-    // M169：回合运行态 → 后台保活长时任务按需起停（对话结束立刻撤掉系统那条「正在运行…」通知）
-    setBgTurnActive(this.running);
     if (this.running) {
       this.startRunWatch();
     } else {
@@ -1924,10 +1906,9 @@ struct ChatPage {
     }
   }
 
-  /** M169：离开会话页时不再持有后台保活任务（避免回合状态残留把长时任务挂死） */
+  /** 离开会话页：后台保活任务由网关事件总线的回合态管，不在这里停（否则后台收不到完成通知） */
   aboutToDisappear(): void {
     this.pageVisible = false;
-    setBgTurnActive(false);
     // M206：退出前落快照（下次进来秒开）+ 再刷一次已读水位（避免回合结束瞬间 REST 未入库导致漏标）
     this.saveChatSnap(true);
     this.markSeenNow();

@@ -4,6 +4,7 @@ import { AuthManager } from './AuthManager';
 import util from '@ohos.util';
 import hilog from '@ohos.hilog';
 import { NET_OFFLINE_MSG } from '../common/NetErr';
+import { onGatewayEvent } from '../common/Notifier';
 
 /** 连接编排：ws-ticket → connect → 等 gateway.ready → client.capabilities。
  *  断线自动重连（2/4/8s 退避，重连后重跑握手并通知页面重建状态）。
@@ -91,6 +92,8 @@ export class Gateway {
     const client = new WsClient();
     this.ws = client;
     client.onEvent = (e: GatewayEvent) => {
+      // 全局事件钩子：维护后台保活态 + 发后台通知（不依赖聊天页实例）
+      onGatewayEvent(e);
       if (this.onEvent !== null) {
         this.onEvent(e);
       }

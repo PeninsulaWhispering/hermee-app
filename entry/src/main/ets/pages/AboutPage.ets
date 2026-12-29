@@ -49,6 +49,17 @@ struct AboutPage {
     this.acc = AppTheme.accent();
   }
 
+  /** 切页回到本页时重读主题（外观页改深浅/字号后即时生效） */
+  async onPageShow(): Promise<void> {
+    if (this.ctx === null) {
+      return;
+    }
+    await AppTheme.load(this.ctx);
+    this.dark = AppTheme.isDark();
+    this.fontScale = AppTheme.fontScale();
+    this.acc = AppTheme.accent();
+  }
+
   /** 打开协议/隐私正文页 */
   private openDoc(doc: string): void {
     router.pushUrl({ url: 'pages/LegalPage', params: { doc: doc } });
@@ -178,7 +189,7 @@ struct AboutPage {
                 Column() {
                   Text('隐私政策').fontSize(15 * this.fontScale).fontWeight(FontWeight.Bold)
                     .fontColor(this.cMain())
-                  Text('我们收集哪些信息、如何使用与删除')
+                  Text('我们如何处理你的信息、如何删除')
                     .fontSize(11.5 * this.fontScale)
                     .fontColor(this.cSub())
                     .margin({ top: 2 })

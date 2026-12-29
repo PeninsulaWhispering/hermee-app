@@ -4,6 +4,8 @@ import { BusinessError } from '@ohos.base';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import common from '@ohos.app.ability.common';
 import { getNotifyEnabled, getNotifyKindEnabled } from './Prefs';
+import { setBgTurnActive } from './BgTask';
+import { GatewayEvent } from '../net/WsClient';
 
 /**
  * 批D 第 3 项：本地通知。
@@ -199,4 +201,67 @@ export async function notifyKind(kind: string, sessionId: string, body: string):
 /** M155：测试通知（通知设置页用）——不受前台/开关影响，只要求已授权 */
 export async function notifyTest(): Promise<void> {
   await notifyTurnEvent('', '鹤觅 Hermee 通知测试', '通知已正常送达，点此可回到应用', true);
+}
+
+/** 跟网关事件走的会话运行态（不依赖聊天页实例存活）：有会话在跑时后台才持有长时任务 */
+const turnSessions: Set<string> = new Set();
+
+function markTurn(sessionId: string, on: boolean): void {
+  if (on) {
+    turnSessions.add(sessionId);
+  } else {
+    turnSessions.delete(sessionId);
+  }
+  setBgTurnActive(turnSessions.size > 0);
+}
+
+function clip(text: string): string {
+  return text.length > 60 ? text.substring(0, 60) : text;
+}
+
+/**
+ * 网关事件总入口（Gateway 每收到一条事件都会调用）：
+ * - 维护「有会话在跑」→ 后台保活长时任务按需起停（退出会话页也不会被误停）；
+ * - 发后台通知（回复完成 / 等你审批 / 等你回答），不依赖聊天页实例存活。
+ */
+export function onGatewayEvent(e: GatewayEvent): void {
+  try {
+    const t = e.type;
+    const p = e.payload;
+    if (t === 'message.start' || t === 'message.delta' || t === 'message.interim'
+      || t === 'reasoning.delta' || t === 'reasoning.available'
+      || t === 'thinking.delta' || t === 'thinking.available'
+      || t === 'tool.start' || t === 'tool.progress' || t === 'tool.complete') {
+      markTurn(e.sessionId, true);
+    } else if (t === 'message.complete') {
+      markTurn(e.sessionId, false);
+      const doneText = typeof p['text'] === 'string' ? p['text'] as string : '';
+      notifyKind('complete', e.sessionId, clip(doneText));
+    } else if (t === 'status.update') {
+      const kind = typeof p['kind'] === 'string' ? p['kind'] as string : '';
+      if (kind === 'idle' || kind === 'waiting' || kind === 'terminal') {
+        markTurn(e.sessionId, false);
+      } else if (kind === 'running' || kind === 'busy') {
+        markTurn(e.sessionId, true);
+      }
+    } else if (t === 'error') {
+      markTurn(e.sessionId, false);
+    } else if (t === 'approval.request') {
+      const cmd = typeof p['command'] === 'string' ? p['command'] as string
+        : (typeof p['description'] === 'string' ? p['description'] as string : '');
+      notifyKind('approval', e.sessionId, clip(cmd));
+    } else if (t === 'clarify.request') {
+      let q = typeof p['question'] === 'string' ? p['question'] as string : '';
+      if (q.length === 0) {
+        const qs = p['questions'] as Array<Object>;
+        if (qs !== undefined && qs !== null && qs.length > 0) {
+          const item = qs[0] as Record<string, Object>;
+          q = typeof item['question'] === 'string' ? item['question'] as string : '';
+        }
+      }
+      notifyKind('clarify', e.sessionId, clip(q));
+    }
+  } catch (err) {
+    // 通知/保活异常不影响页面自身的事件处理
+  }
 }

@@ -303,6 +303,15 @@ export interface FsListResult {
   error: string;
 }
 
+export interface FsTextResult {
+  binary: boolean;
+  byteSize: number;
+  language: string;
+  mimeType: string;
+  text: string;
+  truncated: boolean;
+}
+
 export class ApiClient {
   private server: string;
   private cookie: string;
@@ -381,6 +390,35 @@ export class ApiClient {
     }
     const err = typeof o['error'] === 'string' ? o['error'] as string : '';
     return { entries: out, error: err } as FsListResult;
+  }
+
+  /** GET /api/fs/read-text?path=… —— 文件树文本预览（网关 /api/fs 系列，同桌面端预览数据源） */
+  async fsReadText(path: string): Promise<FsTextResult> {
+    const url = this.server + '/api/fs/read-text?path=' + encodeURIComponent(path);
+    const r = await this.req(url, http.RequestMethod.GET, null, 15000);
+    if (r.code !== 200) {
+      throw new ApiError(r.code, '读取文件失败 (HTTP ' + r.code + ')');
+    }
+    const o = parseObj(r.body);
+    return {
+      binary: o['binary'] === true,
+      byteSize: typeof o['byteSize'] === 'number' ? o['byteSize'] as number : 0,
+      language: typeof o['language'] === 'string' ? o['language'] as string : 'text',
+      mimeType: typeof o['mimeType'] === 'string' ? o['mimeType'] as string : '',
+      text: typeof o['text'] === 'string' ? o['text'] as string : '',
+      truncated: o['truncated'] === true
+    } as FsTextResult;
+  }
+
+  /** GET /api/fs/read-data-url?path=… —— 图片预览（返回 data:image/…;base64 字符串） */
+  async fsReadDataUrl(path: string): Promise<string> {
+    const url = this.server + '/api/fs/read-data-url?path=' + encodeURIComponent(path);
+    const r = await this.req(url, http.RequestMethod.GET, null, 20000);
+    if (r.code !== 200) {
+      throw new ApiError(r.code, '读取图片失败 (HTTP ' + r.code + ')');
+    }
+    const o = parseObj(r.body);
+    return typeof o['dataUrl'] === 'string' ? o['dataUrl'] as string : '';
   }
 
   /** GET /api/status（公开） */

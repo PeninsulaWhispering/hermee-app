@@ -2,13 +2,16 @@ import { AbilityConstant, Configuration, UIAbility, Want, bundleManager } from '
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import display from '@ohos.display';
-import { setAppForeground, setNotifierBundle, loadNotifyPrefs } from '../ets/common/Notifier';
+import { setAppForeground, setNotifierBundle, loadNotifyPrefs, ensureNotifyPermission } from '../ets/common/Notifier';
 import { initBgTask, onBgForeground, onBgBackground } from '../ets/common/BgTask';
 import { AppTheme } from '../ets/common/AppTheme';
 import { AppCtx } from '../ets/common/AppCtx';
 
 const DOMAIN: number = 0x0000;
 const TAG: string = 'EntryAbility';
+
+/** 本进程是否已引导过系统通知权限（只引导一次，不反复打扰） */
+let notifyPermAsked: boolean = false;
 
 /** 通知点击跳转：want.parameters 带 session_id → 存全局，ConnectPage 加载后路由 */
 export let pendingJumpSessionId: string = '';
@@ -138,6 +141,16 @@ export default class EntryAbility extends UIAbility {
     loadNotifyPrefs(this.context);
     onBgForeground();
     hilog.info(DOMAIN, TAG, 'Ability onForeground');
+    // 首次回到前台时引导一次系统通知权限（未授权时弹系统授权框；已授权直接通过）
+    if (!notifyPermAsked) {
+      notifyPermAsked = true;
+      setTimeout(() => {
+        ensureNotifyPermission(this.context).then((ok: boolean) => {
+          hilog.info(DOMAIN, TAG, 'notify permission: ' + ok);
+        }).catch(() => {
+        });
+      }, 1200);
+    }
   }
 
   onBackground(): void {

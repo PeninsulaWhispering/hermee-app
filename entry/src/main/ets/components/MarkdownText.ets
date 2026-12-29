@@ -206,6 +206,7 @@ export struct MarkdownText {
       }, (s: MdSpan, k: number) => k + '-' + s.text.length + '-' + s.hl + '-' + s.code + '-' + s.url)
     }
     .lineHeight(baseSize * 1.55)
+    .copyOption(CopyOptions.LocalDevice)
   }
 
   /** 表格单元格（支持行内 markdown：`code` / **粗体** / [链接](url)） */
@@ -231,6 +232,7 @@ export struct MarkdownText {
       }, (s: MdSpan, k: number) => k + '-' + s.text.length + '-' + s.code + '-' + s.url)
     }
     .lineHeight(18 * this.fontScale)
+    .copyOption(CopyOptions.LocalDevice)
     .width(w)
     .maxLines(4)
     .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -303,6 +305,7 @@ export struct MarkdownText {
             .fontFamily('JetBrainsMono')
             .fontColor(this.codeFg())
             .lineHeight(20 * this.fontScale)
+            .copyOption(CopyOptions.LocalDevice)
             .maxLines(1)
           }, (line: Array<MdSpan>, k: number) => k + '-' + line.length)
         }
@@ -364,6 +367,7 @@ export struct MarkdownText {
       .width('100%')
       .lineHeight(this.fontSizeOf(b.level) * 1.4)
       .textAlign(TextAlign.Start)
+      .copyOption(CopyOptions.LocalDevice)
       .margin({ top: b.level <= 2 ? 12 : 8, bottom: b.level <= 2 ? 4 : 2 })
     } else if (b.type === 'li' || b.type === 'oli') {
       Row() {
@@ -447,6 +451,7 @@ export struct MarkdownText {
       .width('100%')
       .lineHeight(23 * this.fontScale)
       .textAlign(TextAlign.Start)
+      .copyOption(CopyOptions.LocalDevice)
       .margin({ top: 2, bottom: 6 })
     }
   }

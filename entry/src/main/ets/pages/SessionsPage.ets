@@ -67,6 +67,17 @@ struct SessionsPage {
   @State fsRows: Array<FsRow> = [];
   private fsCache: Map<string, Array<FsEntry>> = new Map();
   private fsExpanded: Set<string> = new Set();
+  // M225：文件树内可预览文件点击后直接预览（文本走 /api/fs/read-text、图片走 /api/fs/read-data-url）
+  @State pvOpen: boolean = false;
+  @State pvName: string = '';
+  @State pvPath: string = '';
+  @State pvKind: string = 'text';
+  @State pvLoading: boolean = false;
+  @State pvError: string = '';
+  @State pvText: string = '';
+  @State pvDataUrl: string = '';
+  @State pvTruncated: boolean = false;
+  @State pvBinary: boolean = false;
   // M7批C 第 3 项：未读 map（sessionId → +N）
   @State unread: Record<string, number> = {} as Record<string, number>;
   // M7批C 第 7 项：文件夹展开态（内存态）
@@ -456,6 +467,9 @@ struct SessionsPage {
       if (this.isArchivedId(s.sessionId)) {
         continue;
       }
+      if (s.messageCount <= 0) {
+        continue;
+      }
       if (q.length > 0 && !this.matchesSearch(s, q)) {
         continue;
       }
@@ -510,6 +524,10 @@ struct SessionsPage {
 
   /** M217：系统返回键先关本页自绘弹层/退出多选（原来直接退出 App 到桌面） */
   onBackPress(): boolean {
+    if (this.pvOpen) {
+      this.pvOpen = false;
+      return true;
+    }
     if (this.multiDeleteConfirm) {
       this.multiDeleteConfirm = false;
       return true;
@@ -1354,9 +1372,9 @@ struct SessionsPage {
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                       .layoutWeight(1)
                     if (!row.isDir) {
-                      Text('复制路径')
+                      Text(this.previewKind(row.name).length > 0 ? '预览' : '复制路径')
                         .fontSize(10 * this.fontScale)
-                        .fontColor(this.cSub())
+                        .fontColor(this.previewKind(row.name).length > 0 ? this.cAccent() : this.cSub())
                     }
                   }
                   .width('100%')
@@ -1393,6 +1411,159 @@ struct SessionsPage {
       .onClick(() => {
         this.showFiles = false;
       })
+    }
+    // M225：文件预览覆盖层（全屏，盖在文件树面板之上；文本/代码可长按选择复制）
+    if (this.pvOpen) {
+      Column() {
+        Row({ space: 8 }) {
+          SymbolGlyph($r('sys.symbol.doc_text_on_doc_text'))
+            .fontSize(18)
+            .fontColor([this.cAccent()])
+          Column({ space: 2 }) {
+            Text(this.pvName)
+              .fontSize(16 * this.fontScale)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.cMain())
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+            Text(this.pvPath)
+              .fontSize(10.5 * this.fontScale)
+              .fontColor(this.cSub())
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          Row() {
+            SymbolGlyph($r('sys.symbol.doc_text_on_doc_text'))
+              .fontSize(15)
+              .fontColor([this.cSub()])
+          }
+          .width(34)
+          .height(34)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(17)
+          .backgroundColor(this.cChipBg())
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
+          .onClick(() => {
+            this.copyPath(this.pvPath);
+          })
+
+          Row() {
+            SymbolGlyph($r('sys.symbol.xmark'))
+              .fontSize(16)
+              .fontColor([this.cSub()])
+          }
+          .width(34)
+          .height(34)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(17)
+          .backgroundColor(this.cChipBg())
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
+          .onClick(() => {
+            this.pvOpen = false;
+          })
+        }
+        .width('100%')
+        .padding({ left: 14, right: 12, top: this.sysTop() + 10, bottom: 10 })
+        .alignItems(VerticalAlign.Center)
+
+        if (this.pvLoading) {
+          Column() {
+            LoadingProgress().width(30).height(30)
+            Text('读取中…').fontSize(13 * this.fontScale).fontColor(this.cSub()).margin({ top: 8 })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+        } else if (this.pvError.length > 0) {
+          Column({ space: 10 }) {
+            Text(this.pvError)
+              .fontSize(13 * this.fontScale)
+              .fontColor(this.dark ? '#F87171' : '#DC2626')
+              .textAlign(TextAlign.Center)
+              .width('86%')
+            Text('重试')
+              .fontSize(14 * this.fontScale)
+              .fontColor(this.cAccent())
+              .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+              .borderRadius(12)
+              .backgroundColor(this.cChipBg())
+              .onClick(() => {
+                const row: FsRow = {
+                  key: this.pvPath, name: this.pvName, path: this.pvPath, isDir: false, depth: 0, expanded: false
+                } as FsRow;
+                this.openFsPreview(row);
+              })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+        } else if (this.pvKind === 'image') {
+          Scroll() {
+            Image(this.pvDataUrl)
+              .width('100%')
+              .objectFit(ImageFit.Contain)
+              .borderRadius(12)
+              .alt($r('app.media.app_icon'))
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .align(Alignment.Top)
+          .scrollBar(BarState.Off)
+          .edgeEffect(EdgeEffect.Spring)
+        } else if (this.pvBinary) {
+          Column({ space: 10 }) {
+            Text('这是二进制文件，暂不支持预览')
+              .fontSize(13 * this.fontScale)
+              .fontColor(this.cSub())
+            Text('复制路径')
+              .fontSize(14 * this.fontScale)
+              .fontColor(this.cAccent())
+              .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+              .borderRadius(12)
+              .backgroundColor(this.cChipBg())
+              .onClick(() => {
+                this.copyPath(this.pvPath);
+              })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+        } else {
+          Scroll() {
+            Column({ space: 8 }) {
+              Text(this.pvText.length > 0 ? this.pvText : '(空文件)')
+                .fontSize(13 * this.fontScale)
+                .fontFamily('JetBrainsMono')
+                .fontColor(this.cMain())
+                .lineHeight(20 * this.fontScale)
+                .copyOption(CopyOptions.LocalDevice)
+                .width('100%')
+              if (this.pvTruncated) {
+                Text('文件较大，仅预览开头部分')
+                  .fontSize(11.5 * this.fontScale)
+                  .fontColor(this.cSub())
+                  .width('100%')
+              }
+            }
+            .alignItems(HorizontalAlign.Start)
+            .width('100%')
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .align(Alignment.Top)
+          .scrollBar(BarState.Off)
+          .edgeEffect(EdgeEffect.Spring)
+        }
+      }
+      .width('100%')
+      .height('100%')
+      .padding({ left: 14, right: 14, bottom: this.sysBottom() + 12 })
+      .backgroundColor(this.dark ? '#0B0C0F' : '#F1F3F5')
     }
     }
     .width('100%')
@@ -1453,16 +1624,91 @@ struct SessionsPage {
     this.fsRows = out;
   }
 
-  /** M216：目录点击 = 展开/折叠（首次展开懒加载子项）；文件点击 = 复制完整路径 */
+  /** M225：按扩展名判断文件能否预览（'text' 文本/代码 / 'image' 图片 / '' 不支持预览） */
+  private previewKind(name: string): string {
+    const dot = name.lastIndexOf('.');
+    if (dot < 0) {
+      return '';
+    }
+    const ext = name.substring(dot).toLowerCase();
+    const textExts: Array<string> = [
+      '.txt', '.md', '.markdown', '.json', '.jsonc', '.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx',
+      '.ets', '.py', '.sh', '.zsh', '.bash', '.yaml', '.yml', '.toml', '.ini', '.conf', '.cfg',
+      '.xml', '.html', '.htm', '.css', '.scss', '.less', '.csv', '.tsv', '.log', '.sql',
+      '.java', '.kt', '.go', '.rs', '.c', '.h', '.cpp', '.hpp', '.cs', '.php', '.rb', '.lua',
+      '.vue', '.svelte', '.dart', '.swift', '.gradle', '.env', '.gitignore', '.dockerfile',
+      '.bat', '.ps1', '.txt', '.properties', '.rst', '.tex'
+    ];
+    const imgExts: Array<string> = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg'];
+    if (imgExts.indexOf(ext) >= 0) {
+      return 'image';
+    }
+    if (textExts.indexOf(ext) >= 0) {
+      return 'text';
+    }
+    if (name.toLowerCase() === 'dockerfile' || name.toLowerCase() === 'makefile') {
+      return 'text';
+    }
+    return '';
+  }
+
+  /** M225：打开文件预览（文本/代码 → read-text；图片 → read-data-url） */
+  private async openFsPreview(row: FsRow): Promise<void> {
+    if (this.client === null) {
+      return;
+    }
+    const kind = this.previewKind(row.name);
+    this.pvOpen = true;
+    this.pvName = row.name;
+    this.pvPath = row.path;
+    this.pvKind = kind;
+    this.pvLoading = true;
+    this.pvError = '';
+    this.pvText = '';
+    this.pvDataUrl = '';
+    this.pvTruncated = false;
+    this.pvBinary = false;
+    try {
+      if (kind === 'image') {
+        const url = await this.client.fsReadDataUrl(row.path);
+        if (url.length === 0) {
+          this.pvError = '无法读取图片内容';
+        } else {
+          this.pvDataUrl = url;
+        }
+      } else {
+        const res = await this.client.fsReadText(row.path);
+        this.pvBinary = res.binary;
+        this.pvTruncated = res.truncated;
+        this.pvText = res.text;
+      }
+    } catch (e) {
+      const err = e as Error;
+      this.pvError = err.message.length > 0 ? err.message : '读取文件失败';
+    } finally {
+      this.pvLoading = false;
+    }
+  }
+
+  /** 复制文件路径（预览页/不可预览文件共用） */
+  private copyPath(path: string): void {
+    try {
+      const data = pasteboard.createPlainTextData(path);
+      pasteboard.getSystemPasteboard().setData(data, () => {
+      });
+      promptAction.showToast({ message: '已复制路径', duration: 1500 });
+    } catch (e) {
+      promptAction.showToast({ message: '复制失败', duration: 1500 });
+    }
+  }
+
+  /** M216/M225：目录点击 = 展开/折叠（首次展开懒加载子项）；可预览文件点击 = 预览；其他文件 = 复制完整路径 */
   private async onFsRowClick(row: FsRow): Promise<void> {
     if (!row.isDir) {
-      try {
-        const data = pasteboard.createPlainTextData(row.path);
-        pasteboard.getSystemPasteboard().setData(data, () => {
-        });
-        promptAction.showToast({ message: '已复制路径', duration: 1500 });
-      } catch (e) {
-        promptAction.showToast({ message: '复制失败', duration: 1500 });
+      if (this.previewKind(row.name).length > 0) {
+        this.openFsPreview(row);
+      } else {
+        this.copyPath(row.path);
       }
       return;
     }
@@ -1675,7 +1921,7 @@ struct SessionsPage {
       .height(36)
       .justifyContent(FlexAlign.Center)
       .borderRadius(18)
-      .backgroundColor(this.avatarColorById(a.id))
+      .backgroundColor(this.avatarColorByTitle(a.title, a.id))
       Column({ space: 2 }) {
         Text(a.title.length > 0 ? a.title : '(未命名对话)')
           .fontSize(15.5 * this.fontScale)
@@ -1991,14 +2237,26 @@ struct SessionsPage {
       }))
   }
 
-  /** M14 §1.11-8：会话头像色（按 sessionId 哈希稳定取 5 色板） */
+  /** M225：会话头像色——按标题首字符取色（同首字同色、不同首字不同色，7 色板）；
+   *  标题为空（未命名）时退回按 id 哈希取色 */
   private avatarColor(s: SessionInfo): string {
-    return this.avatarColorById(s.sessionId);
+    return this.avatarColorByTitle(s.title, s.sessionId);
   }
 
-  /** M40：按 id 取头像色（归档子行无 SessionInfo，复用同一色板） */
+  /** 按标题首字取头像色（中文/英文统一按首字符 code 散列到 7 色板） */
+  private avatarColorByTitle(title: string, fallbackId: string): string {
+    const palette: Array<string> = ['#5B8DEF', '#34C759', '#BF5AF2', '#FF9F0A', '#64D2FF', '#5E5CE6', '#FF375F'];
+    if (title.length > 0) {
+      const code = title.charCodeAt(0);
+      const idx = Math.floor((code * 2654435761) % 4294967296) % palette.length;
+      return palette[idx];
+    }
+    return this.avatarColorById(fallbackId);
+  }
+
+  /** M40：按 id 取头像色（无标题时的兜底，复用同一色板） */
   private avatarColorById(id: string): string {
-    const palette: Array<string> = ['#5B8DEF', '#34C759', '#BF5AF2', '#FF9F0A', '#64D2FF'];
+    const palette: Array<string> = ['#5B8DEF', '#34C759', '#BF5AF2', '#FF9F0A', '#64D2FF', '#5E5CE6', '#FF375F'];
     let h = 0;
     for (let i = 0; i < id.length; i++) {
       h = (h * 31 + id.charCodeAt(i)) % 997;
@@ -2221,6 +2479,8 @@ struct SessionsPage {
     // M41：按当前归档集合实时过滤（避免并发刷新把已归档会话又放回主列表）
     return this.sessions.slice()
       .filter((s: SessionInfo): boolean => !this.isArchivedId(s.sessionId))
+      // M225：分组时跳过 message_count=0 的空会话（新建后没发过消息的，不在列表里占位）
+      .filter((s: SessionInfo): boolean => s.messageCount > 0)
       .filter((s: SessionInfo): boolean => this.passFilter(s))
       .sort((a: SessionInfo, b: SessionInfo): number => {
         if (a.pinned !== b.pinned) {
