@@ -187,6 +187,7 @@ struct ChatPage {
   // M8批3：断线时刻 + 2 分钟失败提示计时
   private disconnectedAtMs: number = 0;
   private failTimer: number = -1;
+  private boundGateway: Gateway | null = null;
   private bootBottomPending: boolean = false;
   // 系统深浅色切换（EntryAbility 配置更新）→ 跟随系统时即时重刷
   @StorageProp('themeTick') @Watch('onThemeTick') themeTick: number = 0;
@@ -375,6 +376,21 @@ struct ChatPage {
     if (g === null || this.sessionId.length === 0) {
       return;
     }
+    // 换了服务器（连接页切换 → resetGateway 新建 Gateway 实例）：本页残留的旧子智能体/审批/提问先清掉，
+    // 否则旧子智能体永远停在「运行中」（切到 NAS Hermes 后还挂在输入条上）；重绑新网关并重新 resume
+    if (this.boundGateway !== null && this.boundGateway !== g) {
+      this.subagents = [];
+      this.approval = null;
+      this.clarify = null;
+      this.running = false;
+      this.bindGateway(g);
+      try {
+        await this.resumeSession();
+      } catch (e) {
+        // 新服务器上可能没有这个会话，交给 resumeSession 内部提示
+      }
+      return;
+    }
     // M201：切页回来时若 WS 仍连着（只是距上次收帧 >15s 的空闲），不要拆掉重连——
     // 原来 msSinceRecv()>15000 会 forceReconnect，导致切页瞬间误报断开；真死 socket 由保活/重连与 resume 失败重试兜底
     if (!g.isConnected() && AppStorage.Get<boolean>('hermes.gwDown') !== true) {
@@ -400,6 +416,7 @@ struct ChatPage {
   }
 
   private bindGateway(g: Gateway): void {
+    this.boundGateway = g;
     g.onEvent = (e: GatewayEvent) => {
       if (e.sessionId.length > 0 && e.sessionId !== this.sessionId) {
         return;
@@ -522,6 +539,13 @@ struct ChatPage {
     this.turnSteps = st.steps;
     if (t === 'message.complete') {
       this.persistMeta(this.rows);
+      // 本轮已收口而子智能体还标着「运行中」→ 用服务端快照校准一次（漏掉 complete 事件时不会永远转圈）
+      if (!this.running && activeSubagentCount(this.subagents) > 0) {
+        const gNow = getGateway();
+        if (gNow !== null) {
+          this.loadSubagentSnapshot(gNow);
+        }
+      }
     }
     this.scrollToBottom();
     if (st.title.length > 0 && st.title !== this.title) {
@@ -637,13 +661,28 @@ struct ChatPage {
       p['session_id'] = this.sessionId;
       const r = await g.call('subagent.list', p, 8000);
       const arr = r['subagents'] as Array<Object>;
-      if (arr !== undefined && arr !== null && arr.length > 0) {
-        const children: Array<Record<string, Object>> = [];
-        for (const it of arr) {
-          children.push(it as Record<string, Object>);
-        }
-        this.subagents = reconcileSnapshot(this.subagents, children);
+      if (arr === undefined || arr === null) {
+        // 老网关没有 subagents 字段：不动本地状态（只靠实时事件）
+        return;
       }
+      const children: Array<Record<string, Object>> = [];
+      const keep: Set<string> = new Set<string>();
+      for (const it of arr) {
+        const rec = it as Record<string, Object>;
+        children.push(rec);
+        const sid = rec['id'];
+        if (typeof sid === 'string' && (sid as string).length > 0) {
+          keep.add(sid as string);
+        }
+      }
+      // 以服务端快照为准：快照里没有的本地行清掉（重连/换连接后残留的旧子智能体不再显示「运行中」）
+      const kept: Array<SubagentInfo> = [];
+      for (const s of this.subagents) {
+        if (keep.has(s.id)) {
+          kept.push(s);
+        }
+      }
+      this.subagents = children.length > 0 ? reconcileSnapshot(kept, children) : [];
     } catch (e) {
       // 老网关/无该能力：忽略——只影响打开会话那一刻的快照补齐，实时事件仍生效
     }
@@ -803,6 +842,8 @@ struct ChatPage {
       }
       this.lastSequence = rep.lastSequence;
       this.replayEpoch = rep.replayEpoch;
+      // 重连后校准子智能体：掉线期间漏掉的 complete 事件不再让旧行永远停在「运行中」
+      await this.loadSubagentSnapshot(g);
       // M195：网关重启 / WS 重连后服务端订阅是按连接存的，这条新连接还没有本会话订阅——
       // 不补一次 session.resume，用户下一次发送会被拒 permission_denied(resume required)（12-28 早上的报错）
       await this.ensureSubscribed(g);

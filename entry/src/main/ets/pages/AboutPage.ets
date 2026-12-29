@@ -7,14 +7,18 @@ import { curves } from '@kit.ArkUI';
 import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp } from '../common/PageNav';
 
 const FEATURES: Array<string> = [
-  '实时流式对话，断线自动重连',
+  '实时流式对话，断线自动重连，切到后台接着写',
+  '子智能体并行派活：一眼看到运行中 / 已完成，可引导、可停止',
+  '定时任务：例行任务列表、暂停与立即运行',
+  '审批与追问卡片，要动手先等你点头',
   '会话管理：搜索、置顶、归档、多选删除',
-  '按会话切换模型与思考深度',
-  '会话内搜索高亮、右侧时间线快速定位',
+  '按会话切换模型、思考深度与审批模式',
+  '会话内搜索高亮，右侧时间线快速定位',
   '按住说话语音输入，图片与文件随消息发送',
   '后台回复完成、待审批、待回答通知提醒',
-  '外观：浅色 / 深色 / 跟随系统，强调色与字号',
-  '多服务器收藏，点一下直接连接'
+  '用量统计：每日 token 与花费趋势',
+  '局域网自动扫描网关，多服务器收藏一键切换',
+  '外观：浅色 / 深色 / 跟随系统，强调色与字号'
 ];
 
 /**
@@ -250,7 +254,7 @@ struct AboutPage {
                 Column() {
                   Text('用户协议').fontSize(15 * this.fontScale).fontWeight(FontWeight.Bold)
                     .fontColor(this.cMain())
-                  Text('服务说明、使用规范与 AI 生成内容标识')
+                  Text('服务说明、使用规范、AI 生成内容标识与免责声明')
                     .fontSize(11.5 * this.fontScale)
                     .fontColor(this.cSub())
                     .margin({ top: 2 })
