@@ -743,8 +743,9 @@ struct CronDetailPage {
                 Row({ space: 8 }) {
                   Button(this.job!.enabled ? '暂停' : '恢复')
                     .fontSize(14 * this.fontScale)
-                    .fontColor(this.acc)
-                    .backgroundColor(this.dark ? '#22333A' : '#E3F3F0')
+                    // 原为浅青底 + 强调色文字，跟白卡片几乎融在一起看不清 → 改成实底白字
+                    .fontColor('#FFFFFF')
+                    .backgroundColor(this.job!.enabled ? '#1D4ED8' : '#5B6472')
                     .height(40)
                     .borderRadius(20)
                     .layoutWeight(1)
