@@ -79,7 +79,7 @@ struct NotifyPage {
   }
 
   private cSub(): string {
-    return this.dark ? '#99EBEEF5' : '#99182431';
+    return this.dark ? '#99EBEEF5' : '#55606E';
   }
 
   private cCard(): string {
@@ -201,7 +201,7 @@ struct NotifyPage {
       .layoutWeight(1)
       Toggle({ type: ToggleType.Switch, isOn: this.kindOn(sc.kind) })
         .selectedColor(this.cAccent())
-        .switchStyle({ pointColor: '#FFFFFF', unselectedColor: this.dark ? '#4A5568' : '#D8DCE3' })
+        .switchStyle({ pointColor: '#FFFFFF', unselectedColor: this.dark ? '#6B7280' : '#7C8798' })
         .enabled(this.master)
         .opacity(this.master ? 1 : 0.45)
         .onChange((v: boolean) => {
@@ -234,7 +234,7 @@ struct NotifyPage {
         // 顶栏
         Row() {
           Row() {
-            SymbolGlyph($r('sys.symbol.chevron_left'))
+            SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
               .fontSize(22)
               .fontColor([this.cMain()])
           }
@@ -275,7 +275,7 @@ struct NotifyPage {
                 .layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: this.master })
                   .selectedColor(this.cAccent())
-                  .switchStyle({ pointColor: '#FFFFFF', unselectedColor: this.dark ? '#4A5568' : '#D8DCE3' })
+                  .switchStyle({ pointColor: '#FFFFFF', unselectedColor: this.dark ? '#6B7280' : '#7C8798' })
                   .onChange((v: boolean) => {
                     this.saveMaster(v);
                   })
@@ -319,7 +319,7 @@ struct NotifyPage {
                 Text('系统通知权限').fontSize(14 * this.fontScale).fontColor(this.cMain()).layoutWeight(1)
                 Text(this.sysEnabled ? '已开启' : '未开启')
                   .fontSize(14 * this.fontScale)
-                  .fontColor(this.sysEnabled ? this.cSub() : '#DC2626')
+                  .fontColor(this.sysEnabled ? this.cSub() : (this.dark ? '#F87171' : '#B42318'))
               }
               .width('100%')
               .alignItems(VerticalAlign.Center)
@@ -337,7 +337,7 @@ struct NotifyPage {
                   })
                 Button('发送测试通知')
                   .fontSize(14 * this.fontScale)
-                  .fontColor('#FFFFFF')
+                  .fontColor(AppTheme.onAccent())
                   .backgroundColor(this.cAccent())
                   .height(40)
                   .borderRadius(20)

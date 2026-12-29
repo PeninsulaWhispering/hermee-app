@@ -68,7 +68,7 @@ struct SettingsPage {
   }
 
   private cSub(): string {
-    return this.dark ? '#99EBEEF5' : '#99182431';
+    return this.dark ? '#99EBEEF5' : '#55606E';
   }
 
   private cLabel(): string {
@@ -357,7 +357,7 @@ struct SettingsPage {
                 Text(this.loggedOut ? '已断开连接，请登录'
                   : (this.serverLabel.length > 0 ? this.serverLabel : '服务器、账号、退出登录'))
                   .fontSize(11.5 * this.fontScale)
-                  .fontColor(this.loggedOut ? '#FF9F0A' : this.cSub())
+                  .fontColor(this.loggedOut ? (this.dark ? '#FF9F0A' : '#B45309') : this.cSub())
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .margin({ top: 2 })

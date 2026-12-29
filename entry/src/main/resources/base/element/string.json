@@ -1,6 +1,6 @@
 {
   "string": [
-    { "name": "module_desc", "value": "Hermes Agent 第三方鸿蒙客户端" },
+    { "name": "module_desc", "value": "Hermes 网关 第三方鸿蒙客户端" },
     { "name": "ability_desc", "value": "鹤觅 主入口" },
     { "name": "EntryAbility_label", "value": "鹤觅" },
     { "name": "mic_reason", "value": "用于按住说话的语音输入：将语音实时转为文字后填入消息输入框，不保存录音" }

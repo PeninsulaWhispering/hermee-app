@@ -200,7 +200,7 @@ export async function notifyKind(kind: string, sessionId: string, body: string):
 
 /** M155：测试通知（通知设置页用）——不受前台/开关影响，只要求已授权 */
 export async function notifyTest(): Promise<void> {
-  await notifyTurnEvent('', '鹤觅 Hermee 通知测试', '通知已正常送达，点此可回到应用', true);
+  await notifyTurnEvent('', '鹤觅 通知测试', '通知已正常送达，点此可回到应用', true);
 }
 
 /** 跟网关事件走的会话运行态（不依赖聊天页实例存活）：有会话在跑时后台才持有长时任务 */

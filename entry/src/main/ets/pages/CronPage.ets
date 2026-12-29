@@ -369,7 +369,7 @@ struct CronPage {
   }
 
   private cSub(): string {
-    return this.dark ? '#99EBEEF5' : '#99182431';
+    return this.dark ? '#99EBEEF5' : '#55606E';
   }
 
   private cLabel(): string {
@@ -428,10 +428,10 @@ struct CronPage {
       return this.acc;
     }
     if (j.lastStatus === 'error' || j.lastStatus === 'failed' || j.failureStreak > 0) {
-      return '#DC2626';
+      return this.dark ? '#F87171' : '#B42318';
     }
     if (j.lastStatus === 'ok') {
-      return this.dark ? '#34D399' : '#059669';
+      return this.dark ? '#34D399' : '#0F7A57';
     }
     return this.cSub();
   }
@@ -479,7 +479,7 @@ struct CronPage {
       Column() {
         Row() {
           Row() {
-            SymbolGlyph($r('sys.symbol.chevron_left'))
+            SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
               .fontSize(22)
               .fontColor([this.cMain()])
           }

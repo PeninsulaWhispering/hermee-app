@@ -1,14 +1,14 @@
-# 鹤觅 Hermee
+# 鹤觅
 
-Hermes Agent 的第三方鸿蒙（HarmonyOS）客户端，用 ArkTS 原生编写。
+Hermes 网关的第三方鸿蒙（HarmonyOS）客户端，用 ArkTS 原生编写。
 
-连接你自己部署的 Hermes Agent 网关，在手机上收发消息、查看会话与工具调用、审批操作请求，界面支持浅色/深色主题与气泡自定义配色。
+连接你自己部署的 Hermes 网关，在手机上收发消息、查看会话与工具调用、审批操作请求，界面支持浅色/深色主题与气泡自定义配色。
 
 > 本应用不是模型服务提供者，不运营任何中转服务器：首次使用需填写你自己（或你所在组织）部署的 Hermes 网关地址并登录。
 
 ![license](https://img.shields.io/badge/license-Apache--2.0-2b74ff) ![platform](https://img.shields.io/badge/platform-HarmonyOS-2b74ff) ![sdk](https://img.shields.io/badge/SDK-API%2026-555)
 
-![Hermee 横幅](docs/screenshots/banner.png?v=3)
+![鹤觅 横幅](docs/screenshots/banner.png?v=3)
 
 ![界面展示](docs/screenshots/showcase.png?v=3)
 
@@ -84,4 +84,4 @@ INSTALL.md          安装方式说明
 
 ## 许可证
 
-[Apache License 2.0](LICENSE)。Hermes Agent 及相关名称归其权利人所有；本应用为其第三方客户端。
+[Apache License 2.0](LICENSE)。Hermes 及相关名称归其权利人所有；本应用为其第三方客户端。

@@ -76,7 +76,7 @@ struct UsagePage {
   }
 
   private cSub(): string {
-    return this.dark ? '#99EBEEF5' : '#99182431';
+    return this.dark ? '#99EBEEF5' : '#55606E';
   }
 
   private cLabel(): string {
@@ -196,7 +196,7 @@ struct UsagePage {
     Column() {
       Row() {
         Row() {
-          SymbolGlyph($r('sys.symbol.chevron_left'))
+          SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
             .fontSize(22)
             .fontColor([this.cMain()])
         }

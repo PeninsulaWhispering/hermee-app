@@ -80,7 +80,7 @@ struct AboutPage {
   }
 
   private cSub(): string {
-    return this.dark ? '#99EBEEF5' : '#99182431';
+    return this.dark ? '#99EBEEF5' : '#55606E';
   }
 
   private cCard(): string {
@@ -125,7 +125,7 @@ struct AboutPage {
         // 顶栏
         Row() {
           Row() {
-            SymbolGlyph($r('sys.symbol.chevron_left'))
+            SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
               .fontSize(22)
               .fontColor([this.cMain()])
           }
@@ -154,7 +154,7 @@ struct AboutPage {
             // 版本与简介
             Column() {
               Row({ space: 8 }) {
-                Text('鹤觅 Hermee')
+                Text('鹤觅')
                   .fontSize(17 * this.fontScale)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.cMain())
@@ -168,7 +168,7 @@ struct AboutPage {
               .alignItems(VerticalAlign.Center)
               .width('100%')
 
-              Text('鹤觅 Hermee 是 Hermes Agent 的第三方鸿蒙客户端：在手机上连接你自己的 Hermes 网关，随时随地继续与 AI 助手对话。')
+              Text('鹤觅 是 Hermes 网关的第三方鸿蒙客户端：在手机上连接你自己的 Hermes 网关，随时随地继续与 AI 助手对话。')
                 .fontSize(12.5 * this.fontScale)
                 .fontColor(this.cSub())
                 .lineHeight(19)

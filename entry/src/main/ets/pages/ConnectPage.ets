@@ -187,7 +187,7 @@ struct ConnectPage {
       Column() {
         // 品牌
         Column({ space: 6 }) {
-          // M68：去掉顶部对话气泡图标，品牌名改Hermee；M217：改回中文「鹤觅」
+          // M68：去掉顶部对话气泡图标，品牌名统一为中文「鹤觅」
           Text('鹤觅')
             .fontSize(28)
             .fontWeight(FontWeight.Bold)
@@ -203,10 +203,10 @@ struct ConnectPage {
           // M217：两行放进同一个 Start 对齐的 Column，指示点垂直对齐（原来两行各自居中，圆点 x 错位）
           Column() {
             Row({ space: 6 }) {
-              Circle({ width: 8, height: 8 }).fill(this.gatewayRunning ? '#22C55E' : AppTheme.textSub())
+              Circle({ width: 8, height: 8 }).fill(this.gatewayRunning ? (this.dark ? '#22C55E' : '#15803D') : AppTheme.textSub())
               Text(this.gatewayRunning ? '网关在线' : '网关未运行')
                 .fontSize(12)
-                .fontColor(this.gatewayRunning ? '#22C55E' : AppTheme.textSub())
+                .fontColor(this.gatewayRunning ? (this.dark ? '#22C55E' : '#15803D') : AppTheme.textSub())
               if (this.statusVersion.length > 0) {
                 Text('v' + this.statusVersion)
                   .fontSize(12)
@@ -410,7 +410,7 @@ struct ConnectPage {
           if (this.statusText.length > 0) {
             Text(this.statusText)
               .fontSize(13)
-              .fontColor(this.statusErr ? '#E06040' : AppTheme.textSub())
+              .fontColor(this.statusErr ? (this.dark ? '#F87171' : '#B42318') : AppTheme.textSub())
               .margin({ top: 12 })
               .width('100%')
               .textAlign(TextAlign.Center)
@@ -440,7 +440,7 @@ struct ConnectPage {
                     // M71：黄色五角星放在收藏条目左侧
                     Text('★')
                       .fontSize(16)
-                      .fontColor('#F5B800')
+                      .fontColor(this.dark ? '#F5B800' : '#A16207')
                     Column({ space: 2 }) {
                       Text(c.name.length > 0 ? c.name : (c.username + ' @ ' + c.server))
                         .fontSize(14)
@@ -636,10 +636,10 @@ struct ConnectPage {
       Column() {
         SymbolGlyph($r('sys.symbol.square_and_pencil'))
           .fontSize(16)
-          .fontColor(['#FFFFFF'])
+          .fontColor([AppTheme.onAccent()])
         Text('重命名')
           .fontSize(11)
-          .fontColor('#FFFFFF')
+          .fontColor(AppTheme.onAccent())
           .margin({ top: 3 })
       }
       .justifyContent(FlexAlign.Center)
@@ -870,12 +870,12 @@ struct ConnectPage {
 
   private linkStateColor(): string {
     if (this.linkState === 'ok') {
-      return '#22C55E';
+      return this.dark ? '#22C55E' : '#15803D';
     }
     if (this.linkState === 'off') {
-      return '#9CA3AF';
+      return this.dark ? '#9CA3AF' : '#6B7280';
     }
-    return '#F59E0B';
+    return this.dark ? '#F59E0B' : '#B45309';
   }
 
   /** M207：收藏条目长按时刻，用于屏蔽长按松手后的 onClick */
@@ -933,7 +933,7 @@ struct ConnectPage {
         },
         secondaryButton: {
           value: '仍要继续',
-          fontColor: '#DC2626',
+          fontColor: this.dark ? '#F87171' : '#B42318',
           action: () => {
             this.insecureOkFor = server;
             this.doConnect();

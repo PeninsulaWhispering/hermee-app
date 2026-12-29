@@ -99,7 +99,7 @@ struct ModelSettingsPage {
   }
 
   private cSub(): string {
-    return this.dark ? '#99EBEEF5' : '#99182431';
+    return this.dark ? '#99EBEEF5' : '#55606E';
   }
 
   private cCard(): string {
@@ -360,7 +360,7 @@ struct ModelSettingsPage {
         Row({ space: 2 }) {
           if (this.pickerStep === 'model') {
             Row() {
-              SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(18).fontColor([this.cSub()])
+              SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回').fontSize(18).fontColor([this.cSub()])
             }
             .width(32).height(36).justifyContent(FlexAlign.Center)
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
@@ -379,7 +379,7 @@ struct ModelSettingsPage {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
           Row() {
-            SymbolGlyph($r('sys.symbol.xmark')).fontSize(18).fontColor([this.cSub()])
+            SymbolGlyph($r('sys.symbol.xmark')).accessibilityText('关闭').fontSize(18).fontColor([this.cSub()])
           }
           .width(36).height(36).justifyContent(FlexAlign.Center)
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
@@ -452,7 +452,7 @@ struct ModelSettingsPage {
                   if (r.sub.length > 0) {
                     Text(r.sub)
                       .fontSize(10.5 * this.fontScale)
-                      .fontColor('#2F9E6E')
+                      .fontColor(this.dark ? '#34D399' : '#1E7A52')
                       .padding({ left: 5, right: 5, top: 2, bottom: 2 })
                       .borderRadius(5)
                       .border({ width: 1, color: '#2F9E6E66' })
@@ -521,7 +521,7 @@ struct ModelSettingsPage {
       Column() {
         Row() {
           Row() {
-            SymbolGlyph($r('sys.symbol.chevron_left'))
+            SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
               .fontSize(22)
               .fontColor([this.cMain()])
           }
@@ -665,21 +665,21 @@ struct ModelSettingsPage {
                     Row({ space: 2 }) {
                       Text('↑')
                         .fontSize(15 * this.fontScale)
-                        .fontColor(idx > 0 ? this.cSub() : (this.dark ? '#3A4254' : '#D5DAE2'))
+                        .fontColor(idx > 0 ? this.cSub() : (this.dark ? '#8B93A3' : '#6B7280'))
                         .padding({ left: 6, right: 6, top: 6, bottom: 6 })
                         .onClick(() => {
                           this.moveFallback(idx, -1);
                         })
                       Text('↓')
                         .fontSize(15 * this.fontScale)
-                        .fontColor(idx < this.fallbacks.length - 1 ? this.cSub() : (this.dark ? '#3A4254' : '#D5DAE2'))
+                        .fontColor(idx < this.fallbacks.length - 1 ? this.cSub() : (this.dark ? '#8B93A3' : '#6B7280'))
                         .padding({ left: 6, right: 6, top: 6, bottom: 6 })
                         .onClick(() => {
                           this.moveFallback(idx, 1);
                         })
                       Text('✕')
                         .fontSize(13 * this.fontScale)
-                        .fontColor('#DC2626')
+                        .fontColor(this.dark ? '#F87171' : '#B42318')
                         .padding({ left: 6, right: 6, top: 6, bottom: 6 })
                         .onClick(() => {
                           this.removeFallback(idx);
@@ -767,7 +767,7 @@ struct ModelSettingsPage {
               Text('仍然切换')
                 .fontSize(14 * this.fontScale)
                 .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
+                .fontColor(AppTheme.onAccent())
                 .textAlign(TextAlign.Center)
                 .padding({ top: 11, bottom: 11 })
                 .layoutWeight(1)

@@ -9,7 +9,7 @@ import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp }
  * 路由参数 doc = 'privacy' | 'agreement' | 'license'。仅作只读展示入口（关于页进入）；M202 起不再承担首次启动同意门。
  * 文案中的主体名称、联系邮箱、备案号在提交应用市场前替换为真实信息（见 LEGAL_* 常量）。
  */
-const LEGAL_ENTITY: string = 'Hermee 开源项目维护者';
+const LEGAL_ENTITY: string = '鹤觅 开源项目维护者';
 const LEGAL_EMAIL: string = '本仓库 GitHub Issues';
 const LEGAL_ICP: string = '未备案（开源侧载版，非应用市场分发）';
 const LEGAL_UPDATE: string = '2026-12-29';
@@ -22,7 +22,7 @@ interface Section {
 const PRIVACY: Array<Section> = [
   {
     h: '一、适用范围与基本说明',
-    body: '本政策适用于鹤觅 Hermee（以下称「本应用」）。本应用是 Hermes Agent 的第三方鸿蒙客户端，由' + LEGAL_ENTITY + '开发并提供。本应用不是模型服务提供者，不运营任何中转服务器：你需要在首次使用时填写你自己（或你所在组织）部署的 Hermes 网关地址，并用自己的账号登录。本应用没有自有服务器，本政策中的「我们」仅指本应用的开发者；你的信息在设备本地或你配置的网关之间处理，不会向我们汇总。'
+    body: '本政策适用于鹤觅（以下称「本应用」）。本应用是 Hermes 网关的第三方鸿蒙客户端，由' + LEGAL_ENTITY + '开发并提供。本应用不是模型服务提供者，不运营任何中转服务器：你需要在首次使用时填写你自己（或你所在组织）部署的 Hermes 网关地址，并用自己的账号登录。本应用没有自有服务器，本政策中的「我们」仅指本应用的开发者；你的信息在设备本地或你配置的网关之间处理，不会向我们汇总。'
   },
   {
     h: '二、信息的处理方式与使用目的',
@@ -61,7 +61,7 @@ const PRIVACY: Array<Section> = [
 const AGREEMENT: Array<Section> = [
   {
     h: '一、服务说明',
-    body: '本应用是 Hermes Agent 的第三方鸿蒙客户端，提供你与自建 Hermes 网关之间的对话界面。本应用不提供大模型服务、不提供模型推理算力，对话内容由你连接的网关及其上游模型生成。'
+    body: '本应用是 Hermes 网关的第三方鸿蒙客户端，提供你与自建 Hermes 网关之间的对话界面。本应用不提供大模型服务、不提供模型推理算力，对话内容由你连接的网关及其上游模型生成。'
   },
   {
     h: '二、账号与使用',
@@ -77,7 +77,7 @@ const AGREEMENT: Array<Section> = [
   },
   {
     h: '五、知识产权',
-    body: '本应用的软件、界面与图标等知识产权归开发者所有；Hermes Agent 及相关名称归其权利人所有。你在本应用中输入的内容归你所有。'
+    body: '本应用的软件、界面与图标等知识产权归开发者所有；Hermes 网关 及相关名称归其权利人所有。你在本应用中输入的内容归你所有。'
   },
   {
     h: '六、免责与责任限制',
@@ -92,11 +92,11 @@ const AGREEMENT: Array<Section> = [
 const LICENSE_DOC: Array<Section> = [
   {
     h: '开源许可证',
-    body: '鹤觅 Hermee 以 Apache License 2.0 开源发布。你可以免费使用、复制、修改、分发本软件（包括商业用途），但须遵守许可证条款：保留版权与许可证声明；在修改过的文件中注明改动；如原项目附带 NOTICE 文件，需保留其中的声明；不得使用项目名称或商标暗示背书。\n\n许可证全文：https://www.apache.org/licenses/LICENSE-2.0\n\nCopyright (c) 2026 PeninsulaWhispering'
+    body: '鹤觅 以 Apache License 2.0 开源发布。你可以免费使用、复制、修改、分发本软件（包括商业用途），但须遵守许可证条款：保留版权与许可证声明；在修改过的文件中注明改动；如原项目附带 NOTICE 文件，需保留其中的声明；不得使用项目名称或商标暗示背书。\n\n许可证全文：https://www.apache.org/licenses/LICENSE-2.0\n\nCopyright (c) 2026 PeninsulaWhispering'
   },
   {
     h: '第三方组件与商标',
-    body: '本应用使用 HarmonyOS SDK 提供的系统能力；内置字体 Mona Sans、JetBrains Mono 以 SIL Open Font License 1.1 授权。Hermes Agent 及相关名称归其权利人所有，本应用为其第三方客户端，与 Hermes Agent 项目无隶属关系，也未获其背书。'
+    body: '本应用使用 HarmonyOS SDK 提供的系统能力；内置字体 Mona Sans、JetBrains Mono 以 SIL Open Font License 1.1 授权。Hermes 网关 及相关名称归其权利人所有，本应用为其第三方客户端，与 Hermes 网关 项目无隶属关系，也未获其背书。'
   }
 ];
 

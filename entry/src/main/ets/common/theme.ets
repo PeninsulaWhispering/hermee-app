@@ -23,7 +23,8 @@ export const LIGHT_PAGE = '#F1F3F5';
 export const LIGHT_CARD = '#FFFFFF';
 export const LIGHT_CARD_BORDER = '#14182431';
 export const LIGHT_TEXT = '#182431';
-export const LIGHT_TEXT_SUB = '#99182431';
+// 次级文字：浅色下用实色（原 #99182431 在白底/页底仅 4.1:1，低于 4.5:1 无障碍对比度要求）
+export const LIGHT_TEXT_SUB = '#55606E';
 export const LIGHT_CHIP_BG = '#ECEFF3';
 export const LIGHT_CHIP_TEXT = '#4B5563';
 export const LIGHT_CODE_BG = '#F3F4F6';
@@ -101,19 +102,98 @@ export function isLightColor(hex: string): boolean {
   return c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114 > 150;
 }
 
-/** M15 §1.12：deriveTokens(accent, dark) —— 全 App 强调色语义层 */
+/** ── 对比度守卫（M225：适配华为无障碍/上架测试：标题与图标 ≥3:1，正文 ≥4.5:1） ── */
+
+/** WCAG 相对亮度 */
+function relLum(c: Array<number>): number {
+  const f = (v: number): number => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+}
+
+function hexNN(v: number): string {
+  const s = Math.max(0, Math.min(255, Math.round(v))).toString(16).toUpperCase();
+  return s.length < 2 ? '0' + s : s;
+}
+
+function rgbHex(c: Array<number>): string {
+  return '#' + hexNN(c[0]) + hexNN(c[1]) + hexNN(c[2]);
+}
+
+/** 前景（可带 alpha）与不透明背景的对比度（alpha 先合成到背景上） */
+export function contrastRatio(fg: string, bg: string): number {
+  const f = rgbOf(fg);
+  const b = rgbOf(bg);
+  const h = fg.length >= 9 ? fg.substring(1, 3) : '';
+  const a = h.length === 2 ? parseInt(h, 16) / 255 : 1;
+  const c: Array<number> = [0, 0, 0];
+  for (let i = 0; i < 3; i++) {
+    c[i] = f[i] * a + b[i] * (1 - a);
+  }
+  const l1 = relLum(c);
+  const l2 = relLum(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+/**
+ * 让 fg 在 bg 上至少达到 minRatio：浅底往黑压暗、深底往白提亮。
+ * 已达标原样返回（统一成 #RRGGBB）；否则二分混合到刚好达标。
+ */
+export function ensureContrast(fg: string, bg: string, minRatio: number): string {
+  if (!/^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$/.test(fg)) {
+    return fg;
+  }
+  if (contrastRatio(fg, bg) >= minRatio) {
+    return fg.length === 7 ? fg.toUpperCase() : rgbHex(rgbOf(fg));
+  }
+  const base = rgbOf(fg);
+  const toward = relLum(rgbOf(bg)) > 0.5 ? [0, 0, 0] : [255, 255, 255];
+  const mix = (t: number): Array<number> => [
+    base[0] + (toward[0] - base[0]) * t,
+    base[1] + (toward[1] - base[1]) * t,
+    base[2] + (toward[2] - base[2]) * t
+  ];
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 22; i++) {
+    const mid = (lo + hi) / 2;
+    if (contrastRatio(rgbHex(mix(mid)), bg) >= minRatio) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  return rgbHex(mix(hi));
+}
+
+/** M15 §1.12：deriveTokens(accent, dark) —— 全 App 强调色语义层（M225 加对比度守卫） */
 export function deriveTokens(accent: string, dark: boolean): DerivedTokens {
   const page = dark ? DARK_PAGE : LIGHT_PAGE;
+  const card = dark ? DARK_CARD : LIGHT_CARD;
   const base = hexOk(accent) ? accent.toUpperCase() : DEFAULT_ACCENT;
-  // 深色底上 accent 提亮一档（对比度），浅色直接用 preset
-  const acc = dark ? shade(base, 0.18) : base;
+  // 强调色同时当「文字/图标色」和「按钮底色」用：
+  // ① 在页底 / 卡片上 ≥4.5:1；② 作底色时其上的 onAccent 文字 ≥4.5:1。
+  let acc = ensureContrast(base, page, 4.5);
+  acc = ensureContrast(acc, card, 4.5);
+  let onAcc = contrastRatio('#FFFFFF', acc) >= contrastRatio('#0B1020', acc) ? '#FFFFFF' : '#0B1020';
+  for (let i = 0; i < 2; i++) {
+    if (contrastRatio(onAcc, acc) < 4.5) {
+      acc = ensureContrast(acc, onAcc, 4.5);
+      onAcc = contrastRatio('#FFFFFF', acc) >= contrastRatio('#0B1020', acc) ? '#FFFFFF' : '#0B1020';
+    }
+    acc = ensureContrast(acc, page, 4.5);
+    acc = ensureContrast(acc, card, 4.5);
+  }
+  // 用户消息圆角条：accent 低饱和（深色 0.26 / 浅色 0.14 叠页底）；其上文字同样守 4.5:1
+  const userBubbleBg = over(page, base, dark ? 0.26 : 0.14);
+  const userBubbleFg = ensureContrast(dark ? '#E8ECF4' : '#182431', userBubbleBg, 4.5);
   return {
     accent: acc,
-    // 强调色上的字：亮 accent（青/琥珀）上白字对比度不够，改深墨字（dsh-go 对比度守卫）
-    onAccent: isLightColor(acc) ? '#0B1020' : '#FFFFFF',
-    // 用户消息圆角条：accent 低饱和（深色 0.26 / 浅色 0.14 叠页底）
-    userBubbleBg: over(page, base, dark ? 0.26 : 0.14),
-    userBubbleFg: dark ? '#E8ECF4' : '#182431',
+    onAccent: onAcc,
+    userBubbleBg: userBubbleBg,
+    userBubbleFg: userBubbleFg,
     accentSoft: over(dark ? DARK_CARD : LIGHT_CARD, base, dark ? 0.20 : 0.12),
     particle: acc
   } as DerivedTokens;

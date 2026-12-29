@@ -401,7 +401,7 @@ struct SessionsPage {
   }
 
   private cSub(): string {
-    return this.dark ? '#99EBEEF5' : '#99182431';
+    return this.dark ? '#99EBEEF5' : '#55606E';
   }
 
   private cCard(): string {
@@ -587,7 +587,7 @@ struct SessionsPage {
             if (this.link === 'off') {
               Text('已断开')
                 .fontSize(11 * this.fontScale)
-                .fontColor('#DC2626')
+                .fontColor(this.dark ? '#F87171' : '#B42318')
             }
             if (this.daysCount() > 0) {
               Text('来过 ' + this.daysCount() + ' 天 · 足迹')
@@ -653,7 +653,7 @@ struct SessionsPage {
         // M217：有搜索词时给一个清空按钮（原来只能手工删字）
         if (this.searchText.length > 0) {
           Button() {
-            SymbolGlyph($r('sys.symbol.xmark'))
+            SymbolGlyph($r('sys.symbol.xmark')).accessibilityText('关闭')
               .fontSize(20)
               .fontColor([this.cMain()])
           }
@@ -719,12 +719,12 @@ struct SessionsPage {
         Column() {
           SymbolGlyph($r('sys.symbol.ellipsis_bubble'))
             .fontSize(40)
-            .fontColor([this.dark ? '#4B5563' : '#C4C9D2'])
+            .fontColor([this.dark ? '#8B93A3' : '#6B7280'])
           Text('登录已退出').fontSize(16 * this.fontScale).fontColor(this.cMain()).margin({ top: 12 })
           Text('连接已断开，重新登录后继续对话').fontSize(13 * this.fontScale).fontColor(this.cSub()).margin({ top: 6 })
           Button('去登录')
             .fontSize(14.5 * this.fontScale)
-            .fontColor('#FFFFFF')
+            .fontColor(this.cOnAccent())
             .backgroundColor(this.cAccent())
             .height(42)
             .borderRadius(21)
@@ -749,13 +749,14 @@ struct SessionsPage {
         Column() {
           Text(this.errorText)
             .fontSize(14 * this.fontScale)
-            .fontColor(this.dark ? '#F87171' : '#DC2626')
+            .fontColor(this.dark ? '#F87171' : '#B42318')
             .textAlign(TextAlign.Center)
             .width('80%')
           // C5：这里只会因 load() 失败进入错误视图（newSession 失败已改为 toast），
           // 重试逻辑与错误源匹配
           Button('重试')
             .margin({ top: 16 })
+            .fontColor(this.cOnAccent())
             .backgroundColor(this.cAccent())
             .onClick(() => {
               this.load();
@@ -768,7 +769,7 @@ struct SessionsPage {
         Column() {
           SymbolGlyph($r('sys.symbol.ellipsis_bubble'))
             .fontSize(40)
-            .fontColor([this.dark ? '#4B5563' : '#C4C9D2'])
+            .fontColor([this.dark ? '#8B93A3' : '#6B7280'])
           Text('还没有对话').fontSize(16 * this.fontScale).fontColor(this.cMain()).margin({ top: 12 })
           Text('点右上角 ＋ 开始第一段对话').fontSize(13 * this.fontScale).fontColor(this.cSub()).margin({ top: 6 })
         }
@@ -1025,7 +1026,7 @@ struct SessionsPage {
               .fontSize(13 * this.fontScale)
               .fontColor(this.cSub())
               .layoutWeight(1)
-            SymbolGlyph($r('sys.symbol.xmark')).fontSize(18).fontColor([this.cSub()])
+            SymbolGlyph($r('sys.symbol.xmark')).accessibilityText('关闭').fontSize(18).fontColor([this.cSub()])
               .width(36).height(36)
               .onClick(() => {
                 this.heatOpen = false;
@@ -1296,7 +1297,7 @@ struct SessionsPage {
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
             Row() {
-              SymbolGlyph($r('sys.symbol.xmark'))
+              SymbolGlyph($r('sys.symbol.xmark')).accessibilityText('关闭')
                 .fontSize(16)
                 .fontColor([this.cSub()])
             }
@@ -1326,7 +1327,7 @@ struct SessionsPage {
             Column({ space: 10 }) {
               Text(this.fileError)
                 .fontSize(13 * this.fontScale)
-                .fontColor(this.dark ? '#F87171' : '#DC2626')
+                .fontColor(this.dark ? '#F87171' : '#B42318')
                 .textAlign(TextAlign.Center)
                 .width('86%')
               Text('重试')
@@ -1453,7 +1454,7 @@ struct SessionsPage {
           })
 
           Row() {
-            SymbolGlyph($r('sys.symbol.xmark'))
+            SymbolGlyph($r('sys.symbol.xmark')).accessibilityText('关闭')
               .fontSize(16)
               .fontColor([this.cSub()])
           }
@@ -1483,7 +1484,7 @@ struct SessionsPage {
           Column({ space: 10 }) {
             Text(this.pvError)
               .fontSize(13 * this.fontScale)
-              .fontColor(this.dark ? '#F87171' : '#DC2626')
+              .fontColor(this.dark ? '#F87171' : '#B42318')
               .textAlign(TextAlign.Center)
               .width('86%')
             Text('重试')
@@ -1980,10 +1981,10 @@ struct SessionsPage {
       Column() {
         SymbolGlyph($r('sys.symbol.arrow_counterclockwise'))
           .fontSize(16)
-          .fontColor(['#FFFFFF'])
+          .fontColor([this.cOnAccent()])
         Text('恢复')
           .fontSize(11)
-          .fontColor('#FFFFFF')
+          .fontColor(this.cOnAccent())
           .margin({ top: 3 })
       }
       .justifyContent(FlexAlign.Center)
@@ -3064,13 +3065,13 @@ struct SessionsPage {
 
   private linkColor(): string {
     if (this.link === 'ok') {
-      return '#34C759';
+      return this.dark ? '#34C759' : '#15803D';
     }
     if (this.link === 'warn' || this.link === 'connecting') {
-      return '#FF9F0A';
+      return this.dark ? '#FF9F0A' : '#B45309';
     }
     // M160：灰灯颜色深浅两套原来写反了（深色底给深灰看不见）
-    return this.dark ? '#99EBEEF5' : '#99182431';
+    return this.dark ? '#99EBEEF5' : '#55606E';
   }
 
   private linkGlow(): string {

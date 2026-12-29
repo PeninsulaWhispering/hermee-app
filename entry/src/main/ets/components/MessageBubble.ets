@@ -251,7 +251,7 @@ export struct MessageBubble {
   copyBtn() {
     SymbolGlyph($r('sys.symbol.doc_text_on_doc_text'))
       .fontSize(16 * this.fontScale)
-      .fontColor([this.dark ? '#8B93A3' : '#99182431'])
+      .fontColor([this.dark ? '#8B93A3' : '#55606E'])
       .padding(6)
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
       .onClick(() => {
@@ -267,7 +267,7 @@ export struct MessageBubble {
     if (this.onEditUser !== null) {
       SymbolGlyph($r('sys.symbol.square_and_pencil'))
         .fontSize(16 * this.fontScale)
-        .fontColor([this.dark ? '#8B93A3' : '#99182431'])
+        .fontColor([this.dark ? '#8B93A3' : '#55606E'])
         .padding(6)
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
         .onClick(() => {
@@ -348,7 +348,7 @@ export struct MessageBubble {
             if (this.userTimeOpen && this.userTime().length > 0) {
               Text(this.userTime())
                 .fontSize(11 * this.fontScale)
-                .fontColor(this.dark ? '#99EBEEF5' : '#99182431')
+                .fontColor(this.dark ? '#99EBEEF5' : '#55606E')
                 .textAlign(TextAlign.End)
                 .alignSelf(ItemAlign.End)
                 .margin({ top: 2 })
@@ -396,7 +396,7 @@ export struct MessageBubble {
         if (this.userTimeOpen && this.userTime().length > 0) {
           Text(this.userTime())
             .fontSize(11 * this.fontScale)
-            .fontColor(this.dark ? '#99EBEEF5' : '#99182431')
+            .fontColor(this.dark ? '#99EBEEF5' : '#55606E')
             .width('100%')
             .textAlign(TextAlign.End)
             .margin({ top: 4, right: 4 })
@@ -424,17 +424,17 @@ export struct MessageBubble {
             } else {
               SymbolGlyph($r('sys.symbol.checkmark'))
                 .fontSize(12)
-                .fontColor([this.dark ? '#99EBEEF5' : '#99182431'])
+                .fontColor([this.dark ? '#99EBEEF5' : '#55606E'])
             }
             Text(this.processTitle())
               .fontSize(12 * this.fontScale)
-              .fontColor(this.dark ? '#8B93A3' : '#99182431')
+              .fontColor(this.dark ? '#8B93A3' : '#55606E')
               .layoutWeight(1)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
             SymbolGlyph($r('sys.symbol.chevron_right'))
               .fontSize(11)
-              .fontColor([this.dark ? '#99EBEEF5' : '#99182431'])
+              .fontColor([this.dark ? '#99EBEEF5' : '#55606E'])
               .rotate({ angle: this.processOpen ? 90 : 0 })
           }
           .alignItems(VerticalAlign.Center)
@@ -450,7 +450,7 @@ export struct MessageBubble {
                 if (r.kind === 'reasoning') {
                   Text(r.text.length > 0 ? r.text : '…')
                     .fontSize(12 * this.fontScale)
-                    .fontColor(this.dark ? '#8B93A3' : '#99182431')
+                    .fontColor(this.dark ? '#8B93A3' : '#55606E')
                     .lineHeight(19 * this.fontScale)
                     .width('100%')
                     .margin({ top: 4, bottom: 4 })
@@ -508,10 +508,10 @@ export struct MessageBubble {
         } else if (r.kind === 'notice') {
           Row({ space: 5 }) {
             SymbolGlyph($r('sys.symbol.info_circle'))
-              .fontSize(13).fontColor([this.dark ? '#8B93A3' : '#99182431'])
+              .fontSize(13).fontColor([this.dark ? '#8B93A3' : '#55606E'])
             Text(this.rowText(r))
               .fontSize(13 * this.fontScale)
-              .fontColor(this.dark ? '#8B93A3' : '#99182431')
+              .fontColor(this.dark ? '#8B93A3' : '#55606E')
               .layoutWeight(1)
           }
           .alignItems(VerticalAlign.Center)
@@ -520,10 +520,10 @@ export struct MessageBubble {
         } else if (r.kind === 'error') {
           Row({ space: 5 }) {
             SymbolGlyph($r('sys.symbol.exclamationmark_triangle'))
-              .fontSize(13).fontColor([this.dark ? '#F87171' : '#DC2626'])
+              .fontSize(13).fontColor([this.dark ? '#F87171' : '#B42318'])
             Text(this.rowText(r))
               .fontSize(13 * this.fontScale)
-              .fontColor(this.dark ? '#F87171' : '#DC2626')
+              .fontColor(this.dark ? '#F87171' : '#B42318')
               .layoutWeight(1)
           }
           .alignItems(VerticalAlign.Center)
@@ -540,7 +540,7 @@ export struct MessageBubble {
             if (this.assistantText().length > 0) {
               SymbolGlyph($r('sys.symbol.doc_text_on_doc_text'))
                 .fontSize(16 * this.fontScale)
-                .fontColor([this.dark ? '#8B93A3' : '#99182431'])
+                .fontColor([this.dark ? '#8B93A3' : '#55606E'])
                 .padding(6)
                 .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
                 .onClick(() => {
@@ -550,7 +550,7 @@ export struct MessageBubble {
             if (this.canRetry && this.onRetry !== null) {
               SymbolGlyph($r('sys.symbol.arrow_clockwise'))
                 .fontSize(16 * this.fontScale)
-                .fontColor([this.dark ? '#8B93A3' : '#99182431'])
+                .fontColor([this.dark ? '#8B93A3' : '#55606E'])
                 .padding(6)
                 .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
                 .onClick(() => {
@@ -563,7 +563,7 @@ export struct MessageBubble {
               // 原来是 arrow_triangle_divide 但箭头朝下；旋转 90° 保持分叉图形、方向朝右
               SymbolGlyph($r('sys.symbol.arrow_triangle_divide'))
                 .fontSize(16 * this.fontScale)
-                .fontColor([this.dark ? '#8B93A3' : '#99182431'])
+                .fontColor([this.dark ? '#8B93A3' : '#55606E'])
                 .rotate({ angle: -90 })
                 .padding(6)
                 .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
@@ -577,7 +577,7 @@ export struct MessageBubble {
             if (this.lastMeta().length > 0) {
               Text(this.lastMeta())
                 .fontSize(11 * this.fontScale)
-                .fontColor(this.dark ? '#99EBEEF5' : '#99182431')
+                .fontColor(this.dark ? '#99EBEEF5' : '#55606E')
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .layoutWeight(1)

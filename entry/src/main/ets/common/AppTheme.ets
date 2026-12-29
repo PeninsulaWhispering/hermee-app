@@ -250,7 +250,24 @@ export class AppTheme {
 
   /** M221：多选框未选中轮廓色（深色下提亮一档——默认圆圈在深色卡片上太暗看不清） */
   static checkOutline(): string {
-    return AppTheme.dark ? '#8F97A8' : '#9AA3AF';
+    return AppTheme.dark ? '#8F97A8' : '#6B7280';
+  }
+
+  /** M225：状态语义色（各页统一取用，深浅双套都满足 ≥4.5:1） */
+  static okColor(): string {
+    return AppTheme.dark ? '#22C55E' : '#15803D';
+  }
+
+  static warnColor(): string {
+    return AppTheme.dark ? '#F59E0B' : '#B45309';
+  }
+
+  static dangerColor(): string {
+    return AppTheme.dark ? '#F87171' : '#B42318';
+  }
+
+  static starColor(): string {
+    return AppTheme.dark ? '#F5B800' : '#A16207';
   }
 
   /** M221：多选框选中底色（深色下在 accent 基础上再提亮，避免发暗） */

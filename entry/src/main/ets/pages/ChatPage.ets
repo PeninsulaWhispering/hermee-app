@@ -740,10 +740,10 @@ struct ChatPage {
 
   private agentStatusColor(it: SubagentInfo): string {
     if (it.status === 'completed') {
-      return this.dark ? '#34D399' : '#059669';
+      return this.dark ? '#34D399' : '#0F7A57';
     }
     if (it.status === 'failed' || it.status === 'interrupted') {
-      return '#DC2626';
+      return this.dark ? '#F87171' : '#B42318';
     }
     return this.cAccent();
   }
@@ -1955,7 +1955,7 @@ struct ChatPage {
   }
 
   private cSub(): string {
-    return this.dark ? '#99EBEEF5' : '#99182431';
+    return this.dark ? '#99EBEEF5' : '#55606E';
   }
 
   private cChipText(): string {
@@ -3540,7 +3540,7 @@ struct ChatPage {
           }
           Row().layoutWeight(1)
           Row() {
-            SymbolGlyph($r('sys.symbol.xmark')).fontSize(18).fontColor([this.cSub()])
+            SymbolGlyph($r('sys.symbol.xmark')).accessibilityText('关闭').fontSize(18).fontColor([this.cSub()])
           }
           .width(36).height(36).justifyContent(FlexAlign.Center)
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
@@ -3600,7 +3600,7 @@ struct ChatPage {
                       ForEach(it.lines, (ln: SubagentLine, li: number) => {
                         Text((ln.kind === 'tool' ? '▸ ' : (ln.kind === 'thinking' ? '… ' : (ln.kind === 'summary' ? '✓ ' : '· '))) + ln.text)
                           .fontSize(11.5 * this.fontScale)
-                          .fontColor(ln.isError ? '#DC2626' : (ln.kind === 'thinking' ? this.cSub() : this.cChipText()))
+                          .fontColor(ln.isError ? (this.dark ? '#F87171' : '#B42318') : (ln.kind === 'thinking' ? this.cSub() : this.cChipText()))
                           .width('100%')
                       }, (ln: SubagentLine, li: number) => it.id + '-' + li + '-' + ln.kind + '-' + ln.text)
                     }
@@ -3644,7 +3644,7 @@ struct ChatPage {
                             this.steerText = '';
                           })
                         Text('停止')
-                          .fontSize(12 * this.fontScale).fontColor('#DC2626')
+                          .fontSize(12 * this.fontScale).fontColor(this.dark ? '#F87171' : '#B42318')
                           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
                           .borderRadius(8)
                           .backgroundColor(this.dark ? '#2A1F24' : '#FDECEC')
@@ -3759,7 +3759,7 @@ struct ChatPage {
         Stack({ alignContent: Alignment.TopEnd }) {
         Row() {
           Row() {
-            SymbolGlyph($r('sys.symbol.chevron_left'))
+            SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
               .fontSize(22)
               .fontColor([this.cMain()])
               .fontWeight(FontWeight.Medium)
@@ -3933,7 +3933,7 @@ struct ChatPage {
               .fontSize(12)
               .fontColor(this.cSub())
             Row() {
-              SymbolGlyph($r('sys.symbol.chevron_left'))
+              SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
                 .fontSize(16).fontColor([this.cChipText()])
             }
             .height(40).justifyContent(FlexAlign.Center).padding({ left: 6, right: 6 })
@@ -3954,6 +3954,16 @@ struct ChatPage {
             .onClick(() => {
               this.jumpMatch(1);
             })
+            Text('取消')
+              .fontSize(14 * this.fontScale)
+              .fontColor(this.cAccent())
+              .padding({ left: 10, right: 4, top: 6, bottom: 6 })
+              .onClick(() => {
+                this.searchOpen = false;
+                this.searchQuery = '';
+                this.searchTotal = 0;
+                this.searchCur = 0;
+              })
           }
           .width('100%')
           .padding({ left: 12, right: 12, top: 4, bottom: 4 })
@@ -3970,7 +3980,7 @@ struct ChatPage {
           .justifyContent(FlexAlign.Center)
         } else if (this.errorText.length > 0) {
           Column() {
-            Text(friendlyNetMessage(this.errorText)).fontSize(14 * this.fontScale).fontColor(this.dark ? '#F87171' : '#E06040')
+            Text(friendlyNetMessage(this.errorText)).fontSize(14 * this.fontScale).fontColor(this.dark ? '#F87171' : '#B42318')
               .textAlign(TextAlign.Center).width('80%')
             Button('重试').margin({ top: 16 }).onClick(() => {
               this.livenessResume();
@@ -3990,7 +4000,7 @@ struct ChatPage {
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.cMain())
                   .letterSpacing(1)
-                Text('你的 Agent，就在手边')
+                Text('你的 AI 助手，就在手边')
                   .fontSize(12 * this.fontScale)
                   .fontColor(this.cSub())
                 // M14 §1.11-3：快捷指令磁贴 2×2（点击预填 prompt，不直接发送）
@@ -4213,7 +4223,7 @@ struct ChatPage {
             Button('提交')
               .fontSize(14 * this.fontScale).height(36).width('100%').margin({ top: 10 })
               .backgroundColor(this.cAccent())
-              .fontColor('#FFFFFF')
+              .fontColor(this.onAccentColor)
               .enabled(this.clarifyHasSelection())
               .opacity(this.clarifyHasSelection() ? 1 : 0.5)
               .onClick(() => {
@@ -4709,7 +4719,7 @@ struct ChatPage {
                   this.refreshModels();
                 })
                 Row() {
-                  SymbolGlyph($r('sys.symbol.xmark')).fontSize(18).fontColor([this.cSub()])
+                  SymbolGlyph($r('sys.symbol.xmark')).accessibilityText('关闭').fontSize(18).fontColor([this.cSub()])
                 }
                 .width(36).height(36).justifyContent(FlexAlign.Center)
                 .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
@@ -4800,7 +4810,7 @@ struct ChatPage {
                         if (r.badge1.length > 0) {
                           Text(r.badge1)
                             .fontSize(10.5 * this.fontScale)
-                            .fontColor('#2F9E6E')
+                            .fontColor(this.dark ? '#34D399' : '#1E7A52')
                             .padding({ left: 5, right: 5, top: 2, bottom: 2 })
                             .borderRadius(5)
                             .border({ width: 1, color: '#2F9E6E66' })
@@ -4855,7 +4865,7 @@ struct ChatPage {
                         if (r.badge1.length > 0) {
                           Text(r.badge1)
                             .fontSize(10.5 * this.fontScale)
-                            .fontColor(r.badgeWarn ? '#E5484D' : '#2F9E6E')
+                            .fontColor(r.badgeWarn ? (this.dark ? '#F87171' : '#B42318') : (this.dark ? '#34D399' : '#1E7A52'))
                             .padding({ left: 5, right: 5, top: 2, bottom: 2 })
                             .borderRadius(5)
                             .border({ width: 1, color: r.badgeWarn ? '#E5484D66' : '#2F9E6E66' })
@@ -5058,7 +5068,7 @@ struct ChatPage {
             Row() {
               Text('思考深度').fontSize(16 * this.fontScale).fontWeight(FontWeight.Bold).fontColor(this.cMain()).layoutWeight(1)
               Row() {
-                SymbolGlyph($r('sys.symbol.xmark'))
+                SymbolGlyph($r('sys.symbol.xmark')).accessibilityText('关闭')
                   .fontSize(18).fontColor([this.cSub()])
               }
               .width(36).height(36).justifyContent(FlexAlign.Center)
@@ -5134,7 +5144,7 @@ struct ChatPage {
             Row() {
               Text('审批模式').fontSize(16 * this.fontScale).fontWeight(FontWeight.Bold).fontColor(this.cMain()).layoutWeight(1)
               Row() {
-                SymbolGlyph($r('sys.symbol.xmark'))
+                SymbolGlyph($r('sys.symbol.xmark')).accessibilityText('关闭')
                   .fontSize(18).fontColor([this.cSub()])
               }
               .width(36).height(36).justifyContent(FlexAlign.Center)
@@ -5217,7 +5227,7 @@ struct ChatPage {
             // M27d：取消/编辑改成长条胶囊按钮（各占一半宽度，左右操作区更大）
             Row({ space: 10 }) {
               Row({ space: 6 }) {
-                SymbolGlyph($r('sys.symbol.xmark')).fontSize(17)
+                SymbolGlyph($r('sys.symbol.xmark')).accessibilityText('关闭').fontSize(17)
                   .fontColor([this.holdRegion === 1 ? '#FFFFFF' : this.cSub()])
                 Text('取消').fontSize(14 * this.fontScale).fontWeight(FontWeight.Medium)
                   .fontColor(this.holdRegion === 1 ? '#FFFFFF' : this.cMain())

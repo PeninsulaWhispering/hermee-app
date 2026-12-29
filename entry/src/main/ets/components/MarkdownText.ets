@@ -23,7 +23,7 @@ export struct MarkdownText {
   }
 
   private subColor(): string {
-    return this.dark ? '#99EBEEF5' : '#99182431';
+    return this.dark ? '#99EBEEF5' : '#55606E';
   }
 
   private linkColor(): string {

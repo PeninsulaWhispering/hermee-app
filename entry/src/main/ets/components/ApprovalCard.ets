@@ -23,7 +23,7 @@ export struct ApprovalCard {
           .margin({ top: 6 })
       }
       if (this.approval !== null && this.approval!.description.length > 0) {
-        Text(this.approval!.description).fontSize(12 * this.fontScale).fontColor(this.dark ? '#99EBEEF5' : '#99182431')
+        Text(this.approval!.description).fontSize(12 * this.fontScale).fontColor(this.dark ? '#99EBEEF5' : '#55606E')
           .margin({ top: 4 })
       }
       Row({ space: 8 }) {
@@ -32,7 +32,7 @@ export struct ApprovalCard {
             Button(c).fontSize(13 * this.fontScale).height(34)
               // B6：首个选项 accent 主钮，其余灰底 chip
               .backgroundColor(idx === 0 ? this.accent() : (this.dark ? '#2E3340' : '#ECEFF3'))
-              .fontColor(idx === 0 ? '#FFFFFF' : (this.dark ? '#B8BEC9' : '#4B5563'))
+              .fontColor(idx === 0 ? AppTheme.onAccent() : (this.dark ? '#B8BEC9' : '#4B5563'))
               .borderRadius(idx === 0 ? 8 : 999)
               .onClick(() => {
                 if (this.onAnswer !== null) {

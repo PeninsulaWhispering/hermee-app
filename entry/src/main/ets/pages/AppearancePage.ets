@@ -248,7 +248,7 @@ struct AppearancePage {
   }
 
   private cSub(): string {
-    return this.dark ? '#99EBEEF5' : '#99182431';
+    return this.dark ? '#99EBEEF5' : '#55606E';
   }
 
   private cLabel(): string {
@@ -667,7 +667,7 @@ struct AppearancePage {
       Column({ space: $$.rows >= 6 ? 3 : 5 }) {
         ForEach(this.thumbRows($$.rows), (i: number) => {
           Row({ space: 4 }) {
-            Circle().width(5).height(5).fill(i === 0 ? this.cAccent() : ($$.dark ? '#5A6478' : '#C3CBD8'))
+            Circle().width(5).height(5).fill(i === 0 ? this.cAccent() : ($$.dark ? '#8B93A3' : '#6B7280'))
             Column()
               .layoutWeight(1)
               .height($$.rows >= 6 ? 4 : 6)
@@ -709,13 +709,13 @@ struct AppearancePage {
         Row() {
           Column({ space: 5 }) {
             Row({ space: 4 }) {
-              Column().width(14).height(4).borderRadius(2).backgroundColor('#AEB5C2')
-              Column().layoutWeight(1).height(4).borderRadius(2).backgroundColor('#C9CED8')
+              Column().width(14).height(4).borderRadius(2).backgroundColor('#6B7280')
+              Column().layoutWeight(1).height(4).borderRadius(2).backgroundColor('#8B93A3')
             }
             .width('100%')
-            Column().width('82%').height(4).borderRadius(2).backgroundColor('#C9CED8')
-            Column().width('56%').height(4).borderRadius(2).backgroundColor('#C9CED8')
-            Column().width('70%').height(4).borderRadius(2).backgroundColor('#AEB5C2')
+            Column().width('82%').height(4).borderRadius(2).backgroundColor('#8B93A3')
+            Column().width('56%').height(4).borderRadius(2).backgroundColor('#8B93A3')
+            Column().width('70%').height(4).borderRadius(2).backgroundColor('#6B7280')
           }
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
@@ -724,13 +724,13 @@ struct AppearancePage {
           .backgroundColor('#F1F3F5')
           Column({ space: 5 }) {
             Row({ space: 4 }) {
-              Column().width(14).height(4).borderRadius(2).backgroundColor('#5F6B80')
-              Column().layoutWeight(1).height(4).borderRadius(2).backgroundColor('#4A5568')
+              Column().width(14).height(4).borderRadius(2).backgroundColor('#A7B1C2')
+              Column().layoutWeight(1).height(4).borderRadius(2).backgroundColor('#8B93A3')
             }
             .width('100%')
-            Column().width('82%').height(4).borderRadius(2).backgroundColor('#4A5568')
-            Column().width('56%').height(4).borderRadius(2).backgroundColor('#4A5568')
-            Column().width('70%').height(4).borderRadius(2).backgroundColor('#5F6B80')
+            Column().width('82%').height(4).borderRadius(2).backgroundColor('#8B93A3')
+            Column().width('56%').height(4).borderRadius(2).backgroundColor('#8B93A3')
+            Column().width('70%').height(4).borderRadius(2).backgroundColor('#A7B1C2')
           }
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
@@ -764,7 +764,7 @@ struct AppearancePage {
       }
       Text($$.label)
         .fontSize(12 * $$.scale)
-        .fontColor($$.cur === $$.value ? this.acc : $$.dark ? '#99EBEEF5' : '#99182431')
+        .fontColor($$.cur === $$.value ? this.acc : $$.dark ? '#99EBEEF5' : '#55606E')
         .fontWeight($$.cur === $$.value ? FontWeight.Bold : FontWeight.Regular)
     }
     .layoutWeight(1)
@@ -798,7 +798,7 @@ struct AppearancePage {
         // 顶栏
         Row() {
           Row() {
-            SymbolGlyph($r('sys.symbol.chevron_left'))
+            SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
               .fontSize(22)
               .fontColor([this.cMain()])
           }
@@ -831,13 +831,13 @@ struct AppearancePage {
               .fontColor(this.cMain()).width('100%')
             Row({ space: 10 }) {
               this.appearanceCard({ value: 'light', label: '浅色', previewBg: '#F1F3F5',
-                previewLine: '#C9CED8', previewSub: '#AEB5C2', cur: this.appearance,
+                previewLine: '#8B93A3', previewSub: '#6B7280', cur: this.appearance,
                 accent: this.cAccent(), dark: this.dark, scale: this.fontScale,
                 onPick: (v: string): void => {
                   this.saveAppearance(v);
                 } })
               this.appearanceCard({ value: 'dark', label: '深色', previewBg: '#1A1C22',
-                previewLine: '#4A5568', previewSub: '#5F6B80', cur: this.appearance,
+                previewLine: '#8B93A3', previewSub: '#A7B1C2', cur: this.appearance,
                 accent: this.cAccent(), dark: this.dark, scale: this.fontScale,
                 onPick: (v: string): void => {
                   this.saveAppearance(v);
@@ -928,7 +928,7 @@ struct AppearancePage {
                 .placeholderColor(this.cSub())
                 .caretColor(this.cAccent())
                 .backgroundColor(this.dark ? '#2A3142' : '#FFFFFF')
-                .border({ width: 1, color: this.dark ? '#5B6472' : '#C9CED8' })
+                .border({ width: 1, color: this.dark ? '#5B6472' : '#8B93A3' })
                 .onChange((v: string) => {
                   this.customAccent = v;
                 })
@@ -982,7 +982,7 @@ struct AppearancePage {
               .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.wallpaperOn })
                 .selectedColor(this.cAccent())
-                .switchStyle({ pointColor: '#FFFFFF', unselectedColor: this.dark ? '#4A5568' : '#D8DCE3' })
+                .switchStyle({ pointColor: '#FFFFFF', unselectedColor: this.dark ? '#6B7280' : '#7C8798' })
                 .onChange((v: boolean) => {
                   if (v) {
                     this.enableWallpaper();
@@ -1022,7 +1022,7 @@ struct AppearancePage {
               .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.bubbleOn })
                 .selectedColor(this.cAccent())
-                .switchStyle({ pointColor: '#FFFFFF', unselectedColor: this.dark ? '#4A5568' : '#D8DCE3' })
+                .switchStyle({ pointColor: '#FFFFFF', unselectedColor: this.dark ? '#6B7280' : '#7C8798' })
                 .onChange((v: boolean) => {
                   if (this.bubbleLoaded) {
                     this.saveBubbleOn(v);
@@ -1043,7 +1043,7 @@ struct AppearancePage {
                 .layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: this.bubbleBadges })
                   .selectedColor(this.cAccent())
-                  .switchStyle({ pointColor: '#FFFFFF', unselectedColor: this.dark ? '#4A5568' : '#D8DCE3' })
+                  .switchStyle({ pointColor: '#FFFFFF', unselectedColor: this.dark ? '#6B7280' : '#7C8798' })
                   .onChange((v: boolean) => {
                     if (this.bubbleLoaded) {
                       this.saveBubbleBadges(v);

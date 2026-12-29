@@ -16,16 +16,16 @@ export struct ToolCard {
     Column() {
       Row({ space: 7 }) {
         Circle({ width: 6, height: 6 })
-          .fill(this.row.running ? (this.dark ? '#FBBF24' : '#D97706') : (this.dark ? '#34D399' : '#059669'))
+          .fill(this.row.running ? (this.dark ? '#FBBF24' : '#B45309') : (this.dark ? '#34D399' : '#0F7A57'))
         Text(this.row.text)
           .fontSize(12 * this.fontScale)
-          .fontColor(this.dark ? '#8B93A3' : '#99182431')
+          .fontColor(this.dark ? '#8B93A3' : '#55606E')
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
         SymbolGlyph($r('sys.symbol.chevron_right'))
           .fontSize(10)
-          .fontColor([this.dark ? '#99EBEEF5' : '#99182431'])
+          .fontColor([this.dark ? '#99EBEEF5' : '#55606E'])
           .rotate({ angle: this.row.collapsed ? 0 : 90 })
       }
       .alignItems(VerticalAlign.Center)
@@ -35,7 +35,7 @@ export struct ToolCard {
         Text(this.row.text)
           .fontSize(11 * this.fontScale)
           .fontFamily('JetBrainsMono')
-          .fontColor(this.dark ? '#8B93A3' : '#99182431')
+          .fontColor(this.dark ? '#8B93A3' : '#55606E')
           .maxLines(6)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .padding({ left: 13, top: 2, right: 2, bottom: 4 })

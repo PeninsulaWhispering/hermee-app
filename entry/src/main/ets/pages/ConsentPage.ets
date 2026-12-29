@@ -83,11 +83,11 @@ struct ConsentPage {
           .height(112)
           .objectFit(ImageFit.Contain)
           .margin({ bottom: 6 })
-        Text('鹤觅 Hermee')
+        Text('鹤觅')
           .fontSize(28 * this.fontScale)
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.textMain())
-        Text('Hermes Agent 第三方鸿蒙客户端')
+        Text('Hermes 网关 第三方鸿蒙客户端')
           .fontSize(13 * this.fontScale)
           .fontColor(AppTheme.textSub())
           .margin({ top: 6 })
@@ -98,7 +98,7 @@ struct ConsentPage {
 
       Scroll() {
         Column() {
-          Text('欢迎使用鹤觅 Hermee')
+          Text('欢迎使用鹤觅')
             .fontSize(17 * this.fontScale)
             .fontWeight(FontWeight.Bold)
             .fontColor(AppTheme.textMain())

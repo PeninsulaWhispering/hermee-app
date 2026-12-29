@@ -329,7 +329,7 @@ struct CronDetailPage {
   }
 
   private cSub(): string {
-    return this.dark ? '#99EBEEF5' : '#99182431';
+    return this.dark ? '#99EBEEF5' : '#55606E';
   }
 
   private cLabel(): string {
@@ -408,10 +408,10 @@ struct CronDetailPage {
       return this.acc;
     }
     if (j.lastStatus === 'error' || j.lastStatus === 'failed' || j.failureStreak > 0) {
-      return '#DC2626';
+      return this.dark ? '#F87171' : '#B42318';
     }
     if (j.lastStatus === 'ok') {
-      return this.dark ? '#34D399' : '#059669';
+      return this.dark ? '#34D399' : '#0F7A57';
     }
     return this.cSub();
   }
@@ -440,13 +440,13 @@ struct CronDetailPage {
       return this.acc;
     }
     if (r.outcome === 'failed' || r.outcome === 'error' || r.outcome === 'timeout' || r.outcome === 'missed') {
-      return '#DC2626';
+      return this.dark ? '#F87171' : '#B42318';
     }
     if (r.outcome === 'cancelled' || r.outcome === 'canceled') {
       return this.cSub();
     }
     if (r.outcome === 'completed' || r.outcome === 'ok' || r.outcome === 'succeeded' || r.outcome === 'success') {
-      return this.dark ? '#34D399' : '#059669';
+      return this.dark ? '#34D399' : '#0F7A57';
     }
     return this.cSub();
   }
@@ -575,7 +575,7 @@ struct CronDetailPage {
           })
         Button(this.saving ? (this.isNew ? '创建中…' : '保存中…') : (this.isNew ? '创建' : '保存'))
           .fontSize(14.5 * this.fontScale)
-          .fontColor('#FFFFFF')
+          .fontColor(AppTheme.onAccent())
           .backgroundColor(this.acc)
           .height(42)
           .borderRadius(21)
@@ -609,7 +609,7 @@ struct CronDetailPage {
       Column() {
         Row() {
           Row() {
-            SymbolGlyph($r('sys.symbol.chevron_left'))
+            SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
               .fontSize(22)
               .fontColor([this.cMain()])
           }
@@ -716,17 +716,17 @@ struct CronDetailPage {
                 .width('100%')
                 if (this.job!.failureStreak > 0) {
                   Row({ space: 8 }) {
-                    Text('失败').fontSize(12.5 * this.fontScale).fontColor('#DC2626').width(64)
+                    Text('失败').fontSize(12.5 * this.fontScale).fontColor(this.dark ? '#F87171' : '#B42318').width(64)
                     Text('连续 ' + this.job!.failureStreak + ' 次')
-                      .fontSize(12.5 * this.fontScale).fontColor('#DC2626').layoutWeight(1)
+                      .fontSize(12.5 * this.fontScale).fontColor(this.dark ? '#F87171' : '#B42318').layoutWeight(1)
                   }
                   .width('100%')
                 }
                 if (this.job!.lastError.length > 0) {
                   Row({ space: 8 }) {
-                    Text('错误').fontSize(12.5 * this.fontScale).fontColor('#DC2626').width(64)
+                    Text('错误').fontSize(12.5 * this.fontScale).fontColor(this.dark ? '#F87171' : '#B42318').width(64)
                     Text(this.job!.lastError)
-                      .fontSize(12.5 * this.fontScale).fontColor('#DC2626').layoutWeight(1)
+                      .fontSize(12.5 * this.fontScale).fontColor(this.dark ? '#F87171' : '#B42318').layoutWeight(1)
                   }
                   .width('100%')
                   .alignItems(VerticalAlign.Top)
@@ -754,7 +754,7 @@ struct CronDetailPage {
                     })
                   Button('立即运行')
                     .fontSize(14 * this.fontScale)
-                    .fontColor('#FFFFFF')
+                    .fontColor(AppTheme.onAccent())
                     .backgroundColor(this.acc)
                     .height(40)
                     .borderRadius(20)
@@ -766,7 +766,7 @@ struct CronDetailPage {
                   if (this.job!.live) {
                     Button('停止运行')
                       .fontSize(14 * this.fontScale)
-                      .fontColor('#DC2626')
+                      .fontColor(this.dark ? '#F87171' : '#B42318')
                       .backgroundColor(this.dark ? '#2A1F24' : '#FDECEC')
                       .height(40)
                       .borderRadius(20)
@@ -818,7 +818,7 @@ struct CronDetailPage {
                 .width('100%')
                 .alignItems(VerticalAlign.Center)
                 if (this.runsErr.length > 0) {
-                  Text(this.runsErr).fontSize(12 * this.fontScale).fontColor('#DC2626').width('100%')
+                  Text(this.runsErr).fontSize(12 * this.fontScale).fontColor(this.dark ? '#F87171' : '#B42318').width('100%')
                 } else if (!this.runsLoading && this.runs.length === 0) {
                   Text('还没有运行记录').fontSize(12 * this.fontScale).fontColor(this.cSub()).width('100%')
                 } else {
@@ -863,7 +863,7 @@ struct CronDetailPage {
               // 删除
               Button('删除此例行任务')
                 .fontSize(14 * this.fontScale)
-                .fontColor('#DC2626')
+                .fontColor(this.dark ? '#F87171' : '#B42318')
                 .backgroundColor(this.dark ? '#2A1F24' : '#FDECEC')
                 .height(42)
                 .borderRadius(21)

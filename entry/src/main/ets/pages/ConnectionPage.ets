@@ -137,12 +137,12 @@ struct ConnectionPage {
 
   private statusColor(): string {
     if (this.loggedOut) {
-      return '#FF9F0A';
+      return this.dark ? '#FF9F0A' : '#B45309';
     }
     if (this.online) {
-      return '#22C55E';
+      return this.dark ? '#22C55E' : '#15803D';
     }
-    return this.probing ? this.cSub() : '#FF9F0A';
+    return this.probing ? this.cSub() : (this.dark ? '#FF9F0A' : '#B45309');
   }
 
   /** M217：只刷新本地字段（登录态 / 服务器 / 账号），不发起网络探测 */
@@ -165,7 +165,7 @@ struct ConnectionPage {
   }
 
   private cSub(): string {
-    return this.dark ? '#99EBEEF5' : '#99182431';
+    return this.dark ? '#99EBEEF5' : '#55606E';
   }
 
   private cLabel(): string {
@@ -232,7 +232,7 @@ struct ConnectionPage {
       Column() {
         Row() {
           Row() {
-            SymbolGlyph($r('sys.symbol.chevron_left'))
+            SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
               .fontSize(22)
               .fontColor([this.cMain()])
               .fontWeight(FontWeight.Medium)
@@ -307,7 +307,7 @@ struct ConnectionPage {
                   .width('100%')
                   .height(44)
                   .fontSize(15 * this.fontScale)
-                  .fontColor('#FFFFFF')
+                  .fontColor(AppTheme.onAccent())
                   .backgroundColor(this.cAccent())
                   .borderRadius(22)
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
@@ -319,7 +319,7 @@ struct ConnectionPage {
                   .width('100%')
                   .height(44)
                   .fontSize(15 * this.fontScale)
-                  .fontColor('#DC2626')
+                  .fontColor(this.dark ? '#F87171' : '#B42318')
                   .backgroundColor(this.dark ? '#2A1F24' : '#FDECEC')
                   .borderRadius(22)
                   .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
