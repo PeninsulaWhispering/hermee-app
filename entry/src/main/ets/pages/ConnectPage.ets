@@ -504,10 +504,10 @@ struct ConnectPage {
               ForEach(this.saved, (c: SavedConn, idx: number) => {
                 ListItem() {
                   Row({ space: 8 }) {
-                    // M71：黄色五角星放在收藏条目左侧
+                    // 五角星统一用深色主题的金色 #F5B800（浅色主题不再压暗成 #A16207）
                     Text('★')
                       .fontSize(16)
-                      .fontColor(this.dark ? '#F5B800' : '#A16207')
+                      .fontColor('#F5B800')
                     Column({ space: 2 }) {
                       Text(c.name.length > 0 ? c.name : (c.username + ' @ ' + c.server))
                         .fontSize(14)
