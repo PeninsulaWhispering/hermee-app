@@ -80,6 +80,8 @@ struct ConnectPage {
   @State scanning: boolean = false;
   @State scanMsg: string = '';
   @State lanDevices: Array<LanDev> = [];
+  /** 局域网扫描底部面板是否展开 */
+  @State scanSheet: boolean = false;
   private ctx: common.Context | null = null;
 
   async aboutToAppear(): Promise<void> {
@@ -254,11 +256,28 @@ struct ConnectPage {
 
         // 表单卡片：服务器 + 账号密码 + 主按钮
         Column() {
-          Text('服务器')
-            .fontSize(12)
-            .fontColor(AppTheme.textSub())
-            .alignSelf(ItemAlign.Start)
-            .margin({ bottom: 6 })
+          // 服务器标题行：右侧放「扫描局域网」入口（结果改在底部面板里列，不再塞进表单中间）
+          Row() {
+            Text('服务器')
+              .fontSize(12)
+              .fontColor(AppTheme.textSub())
+            Blank()
+            Button(this.scanning ? '扫描中…' : '扫描局域网')
+              .fontSize(12)
+              .height(28)
+              .padding({ left: 12, right: 12 })
+              .fontColor(AppTheme.accent())
+              .backgroundColor(AppTheme.chipBg())
+              .borderRadius(14)
+              .enabled(!this.scanning)
+              .onClick(() => {
+                this.scanSheet = true;
+                this.scanLan();
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .margin({ bottom: 6 })
           // M72：地址拆两格——地址（主机）+ 端口，各自带默认提示
           Row({ space: 8 }) {
             Text('地址')
@@ -334,67 +353,6 @@ struct ConnectPage {
           .width('100%')
           .alignItems(VerticalAlign.Center)
           .margin({ bottom: 10 })
-
-          // 局域网自动发现：扫描同网段 9120（或当前端口）上的网关候选设备
-          Row({ space: 8 }) {
-            Button(this.scanning ? '扫描中…' : '扫描局域网')
-              .fontSize(13)
-              .height(34)
-              .padding({ left: 14, right: 14 })
-              .fontColor(AppTheme.accent())
-              .backgroundColor(AppTheme.chipBg())
-              .borderRadius(17)
-              .enabled(!this.scanning)
-              .onClick(() => {
-                this.scanLan();
-              })
-            if (this.scanMsg.length > 0) {
-              Text(this.scanMsg)
-                .fontSize(12)
-                .fontColor(AppTheme.textSub())
-                .layoutWeight(1)
-                .maxLines(2)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-            }
-          }
-          .width('100%')
-          .alignItems(VerticalAlign.Center)
-          .margin({ bottom: this.lanDevices.length > 0 ? 8 : 10 })
-
-          if (this.lanDevices.length > 0) {
-            Column({ space: 6 }) {
-              ForEach(this.lanDevices, (d: LanDev) => {
-                Row({ space: 8 }) {
-                  Circle({ width: 8, height: 8 })
-                    .fill(d.running ? (this.dark ? '#22C55E' : '#15803D') : '#9CA3AF')
-                  Column({ space: 2 }) {
-                    Text(d.host + ':' + d.port.toString())
-                      .fontSize(14)
-                      .fontColor(AppTheme.textMain())
-                    Text((d.running ? '网关在线' : '网关未运行') + (d.version.length > 0 ? ' · v' + d.version : ''))
-                      .fontSize(11)
-                      .fontColor(AppTheme.textSub())
-                  }
-                  .alignItems(HorizontalAlign.Start)
-                  .layoutWeight(1)
-                  SymbolGlyph($r('sys.symbol.chevron_right'))
-                    .fontSize(14)
-                    .fontColor([AppTheme.textSub()])
-                }
-                .width('100%')
-                .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-                .borderRadius(12)
-                .backgroundColor(AppTheme.inputBg())
-                .border({ width: 1, color: AppTheme.cardBorder() })
-                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
-                .onClick(() => {
-                  this.pickLanDev(d);
-                })
-              }, (d: LanDev) => d.host + ':' + d.port.toString())
-            }
-            .width('100%')
-            .margin({ bottom: 10 })
-          }
 
           Row({ space: 8 }) {
             Text('账户')
@@ -614,6 +572,114 @@ struct ConnectPage {
       .justifyContent(FlexAlign.End)
       .alignItems(HorizontalAlign.Center)
       .hitTestBehavior(HitTestMode.Transparent)
+    }
+
+    // 局域网扫描底部面板：状态 + 候选设备列表（点一行即回填地址并收起面板）
+    if (this.scanSheet) {
+      Stack({ alignContent: Alignment.Bottom }) {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.dark ? '#88000000' : '#55000000')
+          .onClick(() => {
+            this.scanSheet = false;
+          })
+        Column({ space: 10 }) {
+          Row() {
+            Text('发现局域网网关')
+              .fontSize(17)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(AppTheme.textMain())
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          Row({ space: 8 }) {
+            if (this.scanning) {
+              LoadingProgress()
+                .width(18)
+                .height(18)
+                .color(AppTheme.accent())
+            }
+            Text(this.scanMsg.length > 0 ? this.scanMsg : '扫描同一 Wi-Fi 下的鹤觅网关，点一条填入服务器地址')
+              .fontSize(12)
+              .fontColor(AppTheme.textSub())
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          if (this.lanDevices.length > 0) {
+            Scroll() {
+              Column({ space: 8 }) {
+                ForEach(this.lanDevices, (d: LanDev) => {
+                  Row({ space: 8 }) {
+                    Circle({ width: 8, height: 8 })
+                      .fill(d.running ? (this.dark ? '#22C55E' : '#15803D') : '#9CA3AF')
+                    Column({ space: 2 }) {
+                      Text(d.host + ':' + d.port.toString())
+                        .fontSize(14)
+                        .fontColor(AppTheme.textMain())
+                      Text((d.running ? '网关在线' : '网关未运行') + (d.version.length > 0 ? ' · v' + d.version : ''))
+                        .fontSize(11)
+                        .fontColor(AppTheme.textSub())
+                    }
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1)
+                    SymbolGlyph($r('sys.symbol.chevron_right'))
+                      .fontSize(14)
+                      .fontColor([AppTheme.textSub()])
+                  }
+                  .width('100%')
+                  .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                  .borderRadius(12)
+                  .backgroundColor(AppTheme.inputBg())
+                  .border({ width: 1, color: AppTheme.cardBorder() })
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+                  .onClick(() => {
+                    this.pickLanDev(d);
+                    this.scanSheet = false;
+                  })
+                }, (d: LanDev) => d.host + ':' + d.port.toString())
+              }
+              .width('100%')
+            }
+            .width('100%')
+            .constraintSize({ maxHeight: 360 })
+            .scrollBar(BarState.Off)
+          }
+          Row({ space: 10 }) {
+            Button(this.scanning ? '扫描中…' : (this.lanDevices.length > 0 ? '重新扫描' : '开始扫描'))
+              .fontSize(15)
+              .fontColor(AppTheme.accent())
+              .backgroundColor(AppTheme.chipBg())
+              .layoutWeight(1)
+              .height(42)
+              .borderRadius(21)
+              .enabled(!this.scanning)
+              .onClick(() => {
+                this.scanLan();
+              })
+            Button('关闭')
+              .fontSize(15)
+              .fontColor(AppTheme.textMain())
+              .backgroundColor(this.dark ? '#2A3142' : '#EEF0F3')
+              .layoutWeight(1)
+              .height(42)
+              .borderRadius(21)
+              .onClick(() => {
+                this.scanSheet = false;
+              })
+          }
+          .width('100%')
+          .margin({ top: 4 })
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 16, bottom: 24 })
+        .borderRadius({ topLeft: 20, topRight: 20 })
+        .backgroundColor(AppTheme.pageBg())
+        .border({ width: { top: 1 }, color: AppTheme.cardBorder() })
+      }
+      .width('100%')
+      .height('100%')
     }
 
     // M194：收藏别名重命名弹窗
