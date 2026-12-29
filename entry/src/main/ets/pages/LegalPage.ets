@@ -9,9 +9,9 @@ import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp }
  * 路由参数 doc = 'privacy' | 'agreement' | 'license'。仅作只读展示入口（关于页进入）；M202 起不再承担首次启动同意门。
  * 文案中的主体名称、联系邮箱、备案号在提交应用市场前替换为真实信息（见 LEGAL_* 常量）。
  */
-const LEGAL_ENTITY: string = '鹤觅 开源项目维护者';
-const LEGAL_EMAIL: string = '本仓库 GitHub Issues';
-const LEGAL_ICP: string = '未备案（开源侧载版，非应用市场分发）';
+const LEGAL_ENTITY: string = '半岛呓语';
+const LEGAL_EMAIL: string = '358491654@qq.com';
+const LEGAL_ICP: string = '待填写 APP 备案号';
 const LEGAL_UPDATE: string = '2026-12-29';
 
 interface Section {
@@ -186,6 +186,8 @@ struct LegalPage {
         .height(44)
         .justifyContent(FlexAlign.Center)
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+        .accessibilityText('返回')
+        .accessibilityGroup(true)
         .onClick(() => {
           router.back();
         })

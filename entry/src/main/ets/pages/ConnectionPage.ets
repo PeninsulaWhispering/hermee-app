@@ -232,7 +232,7 @@ struct ConnectionPage {
       Column() {
         Row() {
           Row() {
-            SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
+            SymbolGlyph($r('sys.symbol.chevron_left'))
               .fontSize(22)
               .fontColor([this.cMain()])
               .fontWeight(FontWeight.Medium)
@@ -241,6 +241,8 @@ struct ConnectionPage {
           .height(44)
           .justifyContent(FlexAlign.Center)
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+          .accessibilityText('返回')
+          .accessibilityGroup(true)
           .onClick(() => {
             router.back();
           })

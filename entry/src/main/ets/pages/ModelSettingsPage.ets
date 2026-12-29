@@ -360,9 +360,11 @@ struct ModelSettingsPage {
         Row({ space: 2 }) {
           if (this.pickerStep === 'model') {
             Row() {
-              SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回').fontSize(18).fontColor([this.cSub()])
+              SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(18).fontColor([this.cSub()])
             }
             .width(32).height(36).justifyContent(FlexAlign.Center)
+            .accessibilityText('返回')
+            .accessibilityGroup(true)
             .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
             .onClick(() => {
               this.pickerStep = 'provider';
@@ -521,7 +523,7 @@ struct ModelSettingsPage {
       Column() {
         Row() {
           Row() {
-            SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
+            SymbolGlyph($r('sys.symbol.chevron_left'))
               .fontSize(22)
               .fontColor([this.cMain()])
           }
@@ -529,6 +531,8 @@ struct ModelSettingsPage {
           .height(44)
           .justifyContent(FlexAlign.Center)
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+          .accessibilityText('返回')
+          .accessibilityGroup(true)
           .onClick(() => {
             router.back();
           })

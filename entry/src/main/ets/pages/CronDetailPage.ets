@@ -609,7 +609,7 @@ struct CronDetailPage {
       Column() {
         Row() {
           Row() {
-            SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
+            SymbolGlyph($r('sys.symbol.chevron_left'))
               .fontSize(22)
               .fontColor([this.cMain()])
           }
@@ -617,6 +617,8 @@ struct CronDetailPage {
           .height(44)
           .justifyContent(FlexAlign.Center)
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+          .accessibilityText('返回')
+          .accessibilityGroup(true)
           .onClick(() => {
             if (this.editing && !this.isNew) {
               this.editing = false;

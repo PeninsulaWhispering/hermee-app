@@ -3803,7 +3803,7 @@ struct ChatPage {
         Stack({ alignContent: Alignment.TopEnd }) {
         Row() {
           Row() {
-            SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
+            SymbolGlyph($r('sys.symbol.chevron_left'))
               .fontSize(22)
               .fontColor([this.cMain()])
               .fontWeight(FontWeight.Medium)
@@ -3812,6 +3812,8 @@ struct ChatPage {
           .height(44)
           .justifyContent(FlexAlign.Center)
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+          .accessibilityText('返回')
+          .accessibilityGroup(true)
           .onClick(() => {
             router.back();
           })
@@ -3977,7 +3979,7 @@ struct ChatPage {
               .fontSize(12)
               .fontColor(this.cSub())
             Row() {
-              SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('返回')
+              SymbolGlyph($r('sys.symbol.chevron_left')).accessibilityText('上一处')
                 .fontSize(16).fontColor([this.cChipText()])
             }
             .height(40).justifyContent(FlexAlign.Center).padding({ left: 6, right: 6 })
