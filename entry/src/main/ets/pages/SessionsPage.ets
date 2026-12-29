@@ -2207,8 +2207,9 @@ struct SessionsPage {
         })
     )
     .backgroundColor(this.cChipBg())
-    .borderRadius(this.userFolderOpen(f.id) ? { topLeft: 14, topRight: 14 } : 14)
-    .margin(this.userFolderOpen(f.id) ? { top: 4 } : { top: 4, bottom: 4 })
+    // 只有展开且有子行时才把下边缘连成卡片（原来空文件夹展开后下边缘是直角）
+    .borderRadius((this.userFolderOpen(f.id) && count > 0) ? { topLeft: 14, topRight: 14 } : 14)
+    .margin((this.userFolderOpen(f.id) && count > 0) ? { top: 4 } : { top: 4, bottom: 4 })
   }
 
   @Builder
