@@ -302,7 +302,7 @@ struct AboutPage {
                   Text('微信公众号').fontSize(12 * this.fontScale).fontColor(this.cSub())
                   Text('半岛呓语').fontSize(17 * this.fontScale).fontWeight(FontWeight.Bold)
                     .fontColor(this.cMain()).margin({ top: 4 })
-                  Text('扫码关注，获取应用更新').fontSize(11.5 * this.fontScale)
+                  Text('扫码关注，获取应用更新信息，反馈问题或新的功能需求。').fontSize(11.5 * this.fontScale)
                     .fontColor(this.cSub()).margin({ top: 6 })
                 }
                 .alignItems(HorizontalAlign.Start)
