@@ -66,15 +66,15 @@ hvigorw assembleHap --mode module -p product=default -p buildMode=release
 ```
 AppScope/           应用级配置（包名 com.hermee.app、版本、图标）
 entry/              主模块（ArkTS 源码、资源、module.json5）
-docs/screenshots/   商店截图
-tools/              图标生成、商店海报生成、签名辅助脚本
+docs/screenshots/   应用截图
+tools/              图标生成、应用海报生成、签名辅助脚本
 PRIVACY.md          隐私政策
 INSTALL.md          安装方式说明
 ```
 
 ## 反馈
 
-有问题或建议请在本仓库开 Issue；也可以在公众号「半岛呓语」下留言——那里会写这个应用以及自建 AI / NAS 的折腾记录。
+有问题或建议请在本仓库开 Issue；也可以在公众号「半岛呓语」下留言——那里会记录这个应用的更新计划和最新状态。
 
 ## 维护者
 
