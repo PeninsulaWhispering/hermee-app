@@ -131,6 +131,7 @@ struct ChatPage {
   @State voiceDisabled: boolean = false;
   @State voiceMode: boolean = false;
   private voicePressed: boolean = false;
+  private voiceCancel: boolean = false;   // 返回键退出录音：丢弃本轮 final 文本
   // 批B 第 3 项：会话内搜索
   @State searchOpen: boolean = false;
   @State searchQuery: string = '';
@@ -2044,11 +2045,17 @@ struct ChatPage {
       return;
     }
     this.voicePartial = '';
+    this.voiceCancel = false;
     const ok = await this.voice.start(this.ctx!, (partial: string): void => {
       this.voicePartial = partial;
     }, (finalText: string): void => {
       this.voiceListening = false;
       this.voicePartial = '';
+      // 返回键退出录音时丢弃本轮转写结果，不往输入框里塞字
+      if (this.voiceCancel) {
+        this.voiceCancel = false;
+        return;
+      }
       if (finalText.length > 0) {
         this.inputText = this.inputText.length > 0 ? this.inputText + finalText : finalText;
       }
@@ -3718,6 +3725,7 @@ struct ChatPage {
 
   /** 退出录音状态（松手后残留的语音模式/识别中）：不发送任何文字，只收尾 */
   private exitVoiceState(): void {
+    this.voiceCancel = true;   // 丢弃识别器收尾时回调的 final 文本
     if (this.holdVoice) {
       this.holdAction = 'cancel';
       this.finishHold();
@@ -3725,6 +3733,9 @@ struct ChatPage {
     if (this.voiceListening) {
       this.voiceStop();
     }
+    setTimeout(() => {
+      this.voiceCancel = false;
+    }, 1500);
     this.holdVoice = false;
     this.holdAction = '';
     this.holdRegion = 0;

@@ -1,6 +1,7 @@
 import backgroundTaskManager from '@ohos.resourceschedule.backgroundTaskManager';
 import wantAgent from '@ohos.app.ability.wantAgent';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { bundleManager } from '@kit.AbilityKit';
 import common from '@ohos.app.ability.common';
 
 /**
@@ -17,14 +18,24 @@ const TAG: string = 'HERMES_BGTASK';
 
 let uiCtx: common.UIAbilityContext | null = null;
 let foreground: boolean = true;
+/** 本应用 bundleName（动态取，避免测试包/改包名后 wantAgent 指向不存在的包） */
+let selfBundle: string = '';
+
+export function initBgTask(ctx: common.UIAbilityContext): void {
+  uiCtx = ctx;
+  try {
+    const info = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+    if (info !== undefined && info !== null && info.name !== undefined && info.name.length > 0) {
+      selfBundle = info.name;
+    }
+  } catch (e) {
+    // 取不到就用默认
+  }
+}
 /** 是否有回合在跑（生成中 / 等审批 / 等回答） */
 let turnActive: boolean = false;
 /** 当前是否已持有长时任务 */
 let taskRunning: boolean = false;
-
-export function initBgTask(ctx: common.UIAbilityContext): void {
-  uiCtx = ctx;
-}
 
 /** 回合运行态变化（ChatPage running @Watch）：后台时按需起停长时任务 */
 export function setBgTurnActive(v: boolean): void {
@@ -66,7 +77,7 @@ async function startTask(): Promise<void> {
   }
   hilog.info(DOMAIN, TAG, 'bgTask: begin');
   const info: wantAgent.WantAgentInfo = {
-    wants: [{ bundleName: 'com.hermee.app', abilityName: 'EntryAbility' }],
+    wants: [{ bundleName: selfBundle.length > 0 ? selfBundle : 'com.hermee.app', abilityName: 'EntryAbility' }],
     operationType: wantAgent.OperationType.START_ABILITY,
     requestCode: 0,
     wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
