@@ -3889,27 +3889,7 @@ struct ChatPage {
           .padding({ left: 2, right: 6 })
           // M199：断网提示不再显示在顶栏标题右侧（改由消息区中心统一中文提示）
           // M124：顶栏「生成中」+ 呼吸灯去掉——正文前的三点脉冲已足够表达生成状态
-          // M142：智能体（子代理）入口——当前会话有子代理时才出现
-          if (this.subagents.length > 0) {
-            Row({ space: 4 }) {
-              if (activeSubagentCount(this.subagents) > 0) {
-                LoadingProgress().width(12).height(12).color(this.cAccent())
-              }
-              Text(activeSubagentCount(this.subagents) > 0 ? '智能体 ' + activeSubagentCount(this.subagents) : '智能体')
-                .fontSize(11.5 * this.fontScale)
-                .fontColor(this.cAccent())
-            }
-            .height(28)
-            .padding({ left: 8, right: 8 })
-            .borderRadius(18)
-            .backgroundColor(this.dark ? '#22333A' : '#E3F3F0')
-            .alignItems(VerticalAlign.Center)
-            .margin({ right: 2 })
-            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-            .onClick(() => {
-              this.showAgents = true;
-            })
-          }
+          // 智能体（子代理）入口已从顶栏移走（原先压在模型/审批 chip 上）——见输入区上方细带
           // 会话内搜索入口
           Row() {
             SymbolGlyph($r('sys.symbol.magnifyingglass'))
@@ -4286,6 +4266,38 @@ struct ChatPage {
           .margin({ bottom: 6 })
         }
 
+        // 子智能体入口（从顶栏挪到这里，不再和标题/模型/审批 chip 重叠）：有子代理时在输入条上方显示一条细带
+        if (this.subagents.length > 0) {
+          Row() {
+            Row({ space: 5 }) {
+              if (activeSubagentCount(this.subagents) > 0) {
+                LoadingProgress().width(12).height(12).color(this.cAccent())
+                Text('智能体运行中 ' + activeSubagentCount(this.subagents))
+                  .fontSize(12)
+                  .fontColor(this.cAccent())
+              } else {
+                Text('智能体 ' + this.subagents.length + ' 个 · 已结束')
+                  .fontSize(12)
+                  .fontColor(this.cAccent())
+              }
+              SymbolGlyph($r('sys.symbol.chevron_right'))
+                .fontSize(12)
+                .fontColor([this.cAccent()])
+            }
+            .height(28)
+            .padding({ left: 10, right: 6 })
+            .borderRadius(14)
+            .backgroundColor(this.cChipBg())
+            .alignItems(VerticalAlign.Center)
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+            .onClick(() => {
+              this.showAgents = true;
+            })
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.End)
+          .padding({ left: 14, right: 14, bottom: 6 })
+        }
         // 上架合规：AI 生成内容显式标识已挪到输入条下方（M194，见 build 末尾），此处不再占位
         // 输入条
         // 实时转写（识别中，显示在输入条上方；M27 按住说话已有浮层，不再重复显示这行）
