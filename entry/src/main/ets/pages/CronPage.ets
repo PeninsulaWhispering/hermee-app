@@ -129,7 +129,7 @@ struct CronSwipeToggle {
     .width(60)
     .height(60)
     .borderRadius(18)
-    .backgroundColor(this.isEnabled() ? '#2563EB' : '#8E8E93')
+    .backgroundColor(this.isEnabled() ? '#1D4ED8' : '#5B6472')
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
     .onClick(() => {
       this.onTap();

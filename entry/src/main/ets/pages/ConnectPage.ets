@@ -15,6 +15,15 @@ import { resetGateway } from '../store/AppSession';
 import promptAction from '@ohos.promptAction';
 import { vibrator } from '@kit.SensorServiceKit';
 import { curves } from '@kit.ArkUI';
+import { connection } from '@kit.NetworkKit';
+
+/** 局域网自动发现的候选网关设备 */
+interface LanDev {
+  host: string;
+  port: number;
+  version: string;
+  running: boolean;
+}
 
 /** M68：收藏的服务器连接信息 */
 interface SavedConn {
@@ -67,6 +76,10 @@ struct ConnectPage {
   // M194：收藏别名重命名弹窗（renameIdx = 正在改第几条，-1 关闭）
   @State renameIdx: number = -1;
   @State renameText: string = '';
+  // 局域网自动发现
+  @State scanning: boolean = false;
+  @State scanMsg: string = '';
+  @State lanDevices: Array<LanDev> = [];
   private ctx: common.Context | null = null;
 
   async aboutToAppear(): Promise<void> {
@@ -187,11 +200,19 @@ struct ConnectPage {
       Column() {
         // 品牌
         Column({ space: 6 }) {
-          // M68：去掉顶部对话气泡图标，品牌名统一为中文「鹤觅」
-          Text('鹤觅')
-            .fontSize(28)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(AppTheme.textMain())
+          // M68：去掉顶部对话气泡图标，品牌名统一为中文「鹤觅」；加回折纸鹤图标（应用图标前景）
+          Row({ space: 10 }) {
+            Image($r('app.media.hermeshi_fg'))
+              .width(40)
+              .height(40)
+              .objectFit(ImageFit.Contain)
+              .accessibilityText('鹤觅图标')
+            Text('鹤觅')
+              .fontSize(28)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(AppTheme.textMain())
+          }
+          .alignItems(VerticalAlign.Center)
           Text('连接你的 Hermes 网关')
             .fontSize(13)
             .fontColor(AppTheme.textSub())
@@ -313,6 +334,67 @@ struct ConnectPage {
           .width('100%')
           .alignItems(VerticalAlign.Center)
           .margin({ bottom: 10 })
+
+          // 局域网自动发现：扫描同网段 9120（或当前端口）上的网关候选设备
+          Row({ space: 8 }) {
+            Button(this.scanning ? '扫描中…' : '扫描局域网')
+              .fontSize(13)
+              .height(34)
+              .padding({ left: 14, right: 14 })
+              .fontColor(AppTheme.accent())
+              .backgroundColor(AppTheme.chipBg())
+              .borderRadius(17)
+              .enabled(!this.scanning)
+              .onClick(() => {
+                this.scanLan();
+              })
+            if (this.scanMsg.length > 0) {
+              Text(this.scanMsg)
+                .fontSize(12)
+                .fontColor(AppTheme.textSub())
+                .layoutWeight(1)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .margin({ bottom: this.lanDevices.length > 0 ? 8 : 10 })
+
+          if (this.lanDevices.length > 0) {
+            Column({ space: 6 }) {
+              ForEach(this.lanDevices, (d: LanDev) => {
+                Row({ space: 8 }) {
+                  Circle({ width: 8, height: 8 })
+                    .fill(d.running ? (this.dark ? '#22C55E' : '#15803D') : '#9CA3AF')
+                  Column({ space: 2 }) {
+                    Text(d.host + ':' + d.port.toString())
+                      .fontSize(14)
+                      .fontColor(AppTheme.textMain())
+                    Text((d.running ? '网关在线' : '网关未运行') + (d.version.length > 0 ? ' · v' + d.version : ''))
+                      .fontSize(11)
+                      .fontColor(AppTheme.textSub())
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(14)
+                    .fontColor([AppTheme.textSub()])
+                }
+                .width('100%')
+                .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                .borderRadius(12)
+                .backgroundColor(AppTheme.inputBg())
+                .border({ width: 1, color: AppTheme.cardBorder() })
+                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+                .onClick(() => {
+                  this.pickLanDev(d);
+                })
+              }, (d: LanDev) => d.host + ':' + d.port.toString())
+            }
+            .width('100%')
+            .margin({ bottom: 10 })
+          }
 
           Row({ space: 8 }) {
             Text('账户')
@@ -607,6 +689,109 @@ struct ConnectPage {
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
   }
 
+  /** 局域网发现：取本机 IPv4 前三段（a.b.c.），用于扫描同网段设备 */
+  private localSubnetPrefix(): string {
+    try {
+      const nets = connection.getAllNetsSync();
+      for (const n of nets) {
+        try {
+          const props = connection.getConnectionPropertiesSync(n);
+          const addrs = props.linkAddresses;
+          if (addrs === undefined || addrs === null) {
+            continue;
+          }
+          for (const la of addrs) {
+            const a = la.address;
+            if (a === undefined || a === null) {
+              continue;
+            }
+            const ip = a.address;
+            if (typeof ip !== 'string' || ip.indexOf(':') >= 0 || ip.startsWith('127.')) {
+              continue;
+            }
+            const parts = ip.split('.');
+            if (parts.length === 4) {
+              return parts[0] + '.' + parts[1] + '.' + parts[2] + '.';
+            }
+          }
+        } catch (e) {
+          // 单个网络取不到属性 → 试下一个
+        }
+      }
+    } catch (e) {
+      // 无网络信息权限或未联网
+    }
+    return '';
+  }
+
+  /** 局域网自动发现：并发扫描同网段 1-254 的网关端口，探 /api/status 命中即为候选网关 */
+  private async scanLan(): Promise<void> {
+    if (this.scanning) {
+      return;
+    }
+    this.scanning = true;
+    this.scanMsg = '';
+    this.lanDevices = [];
+    const pRaw = this.portText.trim().length > 0 ? this.portText.trim() : '9120';
+    let port = parseInt(pRaw);
+    if (isNaN(port) || port <= 0 || port > 65535) {
+      port = 9120;
+    }
+    const prefix = this.localSubnetPrefix();
+    if (prefix.length === 0) {
+      this.scanning = false;
+      this.scanMsg = '未获取到局域网地址，请确认已连接 Wi-Fi 后重试';
+      return;
+    }
+    this.scanMsg = '正在扫描 ' + prefix + '1 – ' + prefix + '254（端口 ' + port + '）…';
+    const hosts: Array<string> = [];
+    for (let i = 1; i <= 254; i++) {
+      hosts.push(prefix + i.toString());
+    }
+    const found: Array<LanDev> = [];
+    let cursor = 0;
+    const worker = async (): Promise<void> => {
+      while (cursor < hosts.length) {
+        const h = hosts[cursor];
+        cursor++;
+        try {
+          const cl = new ApiClient('http://' + h + ':' + port.toString(), '');
+          const st = await cl.status(600);
+          if (st.ok) {
+            found.push({ host: h, port: port, version: st.version, running: st.gatewayRunning } as LanDev);
+          }
+        } catch (e) {
+          // 该地址无响应 → 跳过
+        }
+      }
+    };
+    const ws: Array<Promise<void>> = [];
+    for (let i = 0; i < 32; i++) {
+      ws.push(worker());
+    }
+    await Promise.all(ws);
+    found.sort((a: LanDev, b: LanDev): number => {
+      const ai = parseInt(a.host.substring(prefix.length));
+      const bi = parseInt(b.host.substring(prefix.length));
+      return ai - bi;
+    });
+    this.lanDevices = found;
+    this.scanning = false;
+    this.scanMsg = found.length > 0 ? ('发现 ' + found.length.toString() + ' 台设备，点击填入') : '未发现设备';
+  }
+
+  /** 点局域网候选设备 → 回填地址/端口并探测网关状态 */
+  private pickLanDev(d: LanDev): void {
+    try {
+      vibrator.startVibration({ type: 'time', duration: 12 }, { id: 0, usage: 'touch' }).catch(() => {
+      });
+    } catch (e) {
+    }
+    this.fillAddr('http://' + d.host + ':' + d.port.toString());
+    this.probeStatus('http://' + d.host + ':' + d.port.toString());
+    this.setStatus('已填入 ' + d.host + '，输入账号密码即可连接', false);
+  }
+
   /** M7批C 第 5 项：登录前探测 /api/status（宽松：探不到则灰点） */
   private async probeStatus(server: string): Promise<void> {
     if (server.length === 0) {
@@ -625,6 +810,8 @@ struct ConnectPage {
       AppStorage.SetOrCreate('hermes.connProbed', true);
       AppStorage.SetOrCreate('hermes.connVersion', this.statusVersion);
       AppStorage.SetOrCreate('hermes.connRunning', this.gatewayRunning);
+      // 统一出口：连接主页检测到网关未运行 → 写入全局标记，对话主页/会话内不再自动刷新去反复探网
+      AppStorage.SetOrCreate('hermes.gwDown', !this.gatewayRunning);
     }
   }
 
@@ -965,6 +1152,7 @@ struct ConnectPage {
       resetGateway();
       // M201：登录成功，清掉之前登出/失败遗留的灰灯状态
       AppStorage.SetOrCreate('hermes.linkState', 'ok');
+      AppStorage.SetOrCreate('hermes.gwDown', false);
       this.setStatus('校验身份…', false);
       await client.me();
       this.setStatus('', false);

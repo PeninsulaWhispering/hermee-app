@@ -5,7 +5,8 @@ import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp, 
 import common from '@ohos.app.ability.common';
 import promptAction from '@ohos.promptAction';
 import { getServer, getCookie, getUsername, clearSession, getSeenCounts, setSeenCount,
-  getArchivedList, setArchivedList, getSidebarView, getFootprint, setFootprint } from '../common/Prefs';
+  getArchivedList, setArchivedList, getSidebarView, getFootprint, setFootprint,
+  getFolders, setFolders } from '../common/Prefs';
 import { ApiClient, FsEntry } from '../net/HttpClient';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { Gateway } from '../net/Gateway';
@@ -13,6 +14,7 @@ import { ensureGateway, getGateway, getLastPick, resetGateway, getCachedSessions
 import { SessionInfo } from '../model/Types';
 import { AppTheme } from '../common/AppTheme';
 import { takePendingJump } from '../../entryability/EntryAbility';
+import { setUnreadBadge } from '../common/Notifier';
 import { curves } from '@kit.ArkUI';
 
 /** M7批C 第 7 项：超 N 天归入「更早的会话」折叠行（纯客户端分组，不改服务端数据） */
@@ -100,6 +102,12 @@ struct SessionsPage {
   @State renameText: string = '';
   @State archived: Array<ArchItem> = [];
   @State archivedOpen: boolean = false;
+  // 自建对话文件夹（本地）：新建 / 移动对话到文件夹
+  @State folders: Array<UserFolder> = [];
+  @State folderOpenIds: Array<string> = [];
+  @State moveFoldersOpen: boolean = false;
+  @State moveSids: Array<string> = [];
+  @State newFolderName: string = '';
   @State selectMode: boolean = false;
   @State selectedIds: Array<string> = [];
   @State heatOpen: boolean = false;
@@ -158,6 +166,7 @@ struct SessionsPage {
     }
     await this.loadArchived();
     await this.loadFootprint();
+    await this.loadFolders();
     this.failStreak = 0;
     this.failSince = 0;
     // M201：切页重建时 AppStorage 里可能残留上次的 'off'（旧页面失败/登出遗留）——
@@ -217,6 +226,7 @@ struct SessionsPage {
         }
         nextU[this.lastOpenedSid] = 0;
         this.unread = nextU;
+        this.syncBadge();
       }
       this.lastOpenedSid = '';
     }
@@ -245,6 +255,10 @@ struct SessionsPage {
   private async refreshLive(): Promise<void> {
     try {
       if (this.ctx === null || this.sessions.length === 0) {
+        return;
+      }
+      // 统一出口：连接页已检出网关未运行 → 不再自动探网
+      if (AppStorage.Get<boolean>('hermes.gwDown') === true) {
         return;
       }
       const server = await getServer(this.ctx);
@@ -340,7 +354,8 @@ struct SessionsPage {
     if (!this.polling || gen !== this.pollGen) {
       return;
     }
-    if (!this.heatOpen && !this.selectMode && this.serverLabel.length > 0) {
+    if (!this.heatOpen && !this.selectMode && this.serverLabel.length > 0
+      && AppStorage.Get<boolean>('hermes.gwDown') !== true) {
       if (this.anyRunning()) {
         // M115：运行中 1.5s 快轮询只补 running；列表每 ~6s 也静默重抓一次，
         // 否则有会话在跑时新会话（本机新建/其他端新建）一直不进列表
@@ -528,6 +543,10 @@ struct SessionsPage {
 
   /** M217：系统返回键先关本页自绘弹层/退出多选（原来直接退出 App 到桌面） */
   onBackPress(): boolean {
+    if (this.moveFoldersOpen) {
+      this.moveFoldersOpen = false;
+      return true;
+    }
     if (this.pvOpen) {
       this.pvOpen = false;
       return true;
@@ -711,6 +730,17 @@ struct SessionsPage {
               this.filter = f.key;
             })
         }, (f: FilterChip) => f.key + '-' + f.label)
+        // 新建文件夹入口（空文件夹也能先建好，稍后把对话移进去）
+        Text('＋ 文件夹')
+          .fontSize(12.5 * this.fontScale)
+          .fontColor(this.cAccent())
+          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+          .borderRadius(18)
+          .backgroundColor(this.cChipBg())
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+          .onClick(() => {
+            this.openMovePicker([]);
+          })
       }
       .width('100%')
       .constraintSize({ maxWidth: 640 })
@@ -842,6 +872,8 @@ struct SessionsPage {
                     this.archivedItemRow(item.archivedItem)
                   } else if (item.isArchiveRow) {
                     this.archivedRow()
+                  } else if (item.isUserFolder) {
+                    this.userFolderRow(item.userFolder!, item.folderCount, item.folderUnread)
                   } else if (item.isFolder) {
                     this.folderRow(item.folderCount, item.folderUnread)
                   } else if (item.isChild) {
@@ -862,7 +894,7 @@ struct SessionsPage {
               // 真机修复：end 必须传 builder 引用（SwipeActionItem.builder），
               // 之前 `end: this.deleteButton(...)` 是立即调用 @Builder → 每行无条件内联渲染红色删除钮
               // M40：文件夹容器子行（含归档子行）= isChild
-              .swipeAction(item.isFolder || item.isArchiveRow || this.selectMode
+              .swipeAction(item.isFolder || item.isUserFolder || item.isArchiveRow || this.selectMode
                 || (item.session === null && item.archivedItem === undefined)
                 ? { } as SwipeActionOptions
                 : {
@@ -928,6 +960,17 @@ struct SessionsPage {
             .onClick(() => {
               this.selectMode = false;
               this.selectedIds = [];
+            })
+          Button('移动到文件夹')
+            .fontSize(14)
+            .height(38)
+            .fontColor(this.cAccent())
+            .backgroundColor(this.cChipBg())
+            .borderRadius(12)
+            .enabled(this.selectedIds.length > 0)
+            .opacity(this.selectedIds.length > 0 ? 1 : 0.5)
+            .onClick(() => {
+              this.openMovePicker(this.selectedIds);
             })
           Button('删除')
             .fontSize(14)
@@ -1241,6 +1284,7 @@ struct SessionsPage {
           this.menuItem(0, '重命名')
           this.menuItem(1, '归档')
           this.menuItem(2, '多选')
+          this.menuItem(3, '移动到文件夹')
           Text('取消')
             .fontSize(15 * this.fontScale)
             .fontColor(this.cSub())
@@ -1278,6 +1322,110 @@ struct SessionsPage {
         this.menuSid = '';
       })
     }
+    // 自建文件夹：移动到文件夹 / 新建文件夹 底部面板
+    if (this.moveFoldersOpen) {
+      Column() {
+        Column({ space: 2 }) {
+          Row()
+            .width(36)
+            .height(4)
+            .borderRadius(2)
+            .backgroundColor(this.dark ? '#3DFFFFFF' : '#26000000')
+            .margin({ top: 8, bottom: 4 })
+          Text(this.moveSids.length > 0 ? ('移动 ' + this.moveSids.length + ' 个对话到文件夹') : '新建文件夹')
+            .fontSize(12.5 * this.fontScale)
+            .fontColor(this.cSub())
+            .width('100%')
+            .padding({ left: 14, top: 6, bottom: 8 })
+          if (this.moveSids.length > 0) {
+            if (this.folders.length === 0) {
+              Text('还没有文件夹，先在下面新建一个')
+                .fontSize(13 * this.fontScale)
+                .fontColor(this.cSub())
+                .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+            }
+            ForEach(this.folders, (f: UserFolder) => {
+              Row({ space: 10 }) {
+                SymbolGlyph($r('sys.symbol.folder'))
+                  .fontSize(16).fontColor([this.cAccent()])
+                Text(f.name)
+                  .fontSize(15 * this.fontScale)
+                  .fontColor(this.cMain())
+                  .layoutWeight(1)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text((f.sids !== undefined ? f.sids.length : 0) + ' 个')
+                  .fontSize(12 * this.fontScale)
+                  .fontColor(this.cSub())
+              }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+              .onClick(() => {
+                this.moveToFolder(f.id);
+              })
+            }, (f: UserFolder) => f.id + '-' + f.name + '-' + (f.sids !== undefined ? f.sids.length : 0))
+          }
+          Row({ space: 8 }) {
+            TextInput({ text: this.newFolderName, placeholder: '新建文件夹名称' })
+              .layoutWeight(1)
+              .height(40)
+              .fontSize(14 * this.fontScale)
+              .fontColor(this.cMain())
+              .placeholderColor(this.cSub())
+              .caretColor(this.cAccent())
+              .backgroundColor(this.cChipBg())
+              .borderRadius(12)
+              .onChange((v: string) => {
+                this.newFolderName = v;
+              })
+            Button(this.moveSids.length > 0 ? '新建并移入' : '新建')
+              .fontSize(14)
+              .height(40)
+              .fontColor(this.cOnAccent())
+              .backgroundColor(this.cAccent())
+              .borderRadius(12)
+              .enabled(this.newFolderName.trim().length > 0)
+              .opacity(this.newFolderName.trim().length > 0 ? 1 : 0.5)
+              .onClick(() => {
+                this.createFolderAndMove();
+              })
+          }
+          .width('100%')
+          .padding({ left: 14, right: 14, top: 8, bottom: 6 })
+          .alignItems(VerticalAlign.Center)
+          Text('取消')
+            .fontSize(15 * this.fontScale)
+            .fontColor(this.cSub())
+            .width('100%')
+            .textAlign(TextAlign.Center)
+            .padding({ top: 12, bottom: 12 })
+            .margin({ top: 2 })
+            .onClick(() => {
+              this.moveFoldersOpen = false;
+            })
+        }
+        .padding({ left: 10, right: 10, bottom: this.sysBottom() + 10 })
+        .borderRadius({ topLeft: 22, topRight: 22 })
+        .backgroundColor(this.cCard())
+        .systemMaterial(VisualFx.popupMaterial(true))
+        .border({ width: { top: 1, left: 1, right: 1 }, color: this.cBorder() })
+        .shadow({ radius: 24, color: this.dark ? '#B3000000' : '#33000000', offsetY: -4 })
+        .width('100%')
+        .constraintSize({ maxWidth: 640 })
+        .onClick(() => {
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.End)
+      .backgroundColor('#00000080')
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+      .onClick(() => {
+        this.moveFoldersOpen = false;
+      })
+    }
+
     // M216：文件树侧滑面板（右侧抽屉 + 暗色遮罩）
     if (this.showFiles) {
       Row() {
@@ -1843,7 +1991,7 @@ struct SessionsPage {
 
   /** M39：触点命中的菜单项（-1=不在任何项上） */
   private menuHit(x: number, y: number): number {
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       const r = this.menuRowRect[i];
       if (r !== undefined && r.length === 4 && x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]) {
         return i;
@@ -1882,6 +2030,10 @@ struct SessionsPage {
       this.menuSid = '';
       this.selectMode = true;
       this.selectedIds = [];
+    } else if (idx === 3) {
+      const sid = this.menuSid;
+      this.menuSid = '';
+      this.openMovePicker([sid]);
     }
   }
 
@@ -2004,6 +2156,59 @@ struct SessionsPage {
     .height('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ left: 4, right: 4 })
+  }
+
+  /** 自建文件夹行：名称 + 数量 + 未读和 + 展开箭头；点击展开/收起，长按删除文件夹 */
+  @Builder
+  userFolderRow(f: UserFolder, count: number, unreadSum: number) {
+    Row() {
+      SymbolGlyph($r('sys.symbol.folder'))
+        .fontSize(15).fontColor([this.cAccent()])
+      Text(f.name)
+        .fontSize(14 * this.fontScale)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.cMain())
+        .layoutWeight(1)
+        .margin({ left: 8 })
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Text(count + ' 个')
+        .fontSize(12 * this.fontScale)
+        .fontColor(this.cSub())
+        .margin({ right: 6 })
+      if (unreadSum > 0) {
+        Text(unreadSum > 99 ? '99+' : '+' + unreadSum)
+          .fontSize(11)
+          .fontColor('#FFFFFF')
+          .backgroundColor('#DC2626')
+          .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+          .borderRadius(999)
+          .margin({ right: 6 })
+      }
+      if (this.userFolderOpen(f.id)) {
+        SymbolGlyph($r('sys.symbol.chevron_down'))
+          .fontSize(14).fontColor([this.cSub()])
+      } else {
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(14).fontColor([this.cSub()])
+      }
+    }
+    .alignItems(VerticalAlign.Center)
+    .width('100%')
+    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+    .onClick(() => {
+      this.toggleUserFolder(f.id);
+    })
+    .gesture(
+      LongPressGesture({ repeat: false, duration: 500 })
+        .onAction(() => {
+          this.deleteFolder(f);
+        })
+    )
+    .backgroundColor(this.cChipBg())
+    .borderRadius(this.userFolderOpen(f.id) ? { topLeft: 14, topRight: 14 } : 14)
+    .margin(this.userFolderOpen(f.id) ? { top: 4 } : { top: 4, bottom: 4 })
   }
 
   @Builder
@@ -2419,6 +2624,7 @@ struct SessionsPage {
       }
       nextU[s.sessionId] = 0;
       this.unread = nextU;
+        this.syncBadge();
     }
     router.pushUrl({
       url: 'pages/ChatPage',
@@ -2471,12 +2677,15 @@ struct SessionsPage {
   private recentSessions(): Array<SessionInfo> {
     const cutoff = Date.now() / 1000 - FOLDER_DAYS * 86400;
     // M11：置顶会话不进 5 天收纳文件夹（始终平铺展示）
-    return this.sorted().filter((s: SessionInfo): boolean => s.pinned || this.epochOf(s) > cutoff);
+    // 已放进自建文件夹的会话不在近期列表重复出现
+    return this.sorted().filter((s: SessionInfo): boolean =>
+      (s.pinned || this.epochOf(s) > cutoff) && !this.inAnyFolder(s.sessionId));
   }
 
   private folderSessions(): Array<SessionInfo> {
     const cutoff = Date.now() / 1000 - FOLDER_DAYS * 86400;
-    return this.sorted().filter((s: SessionInfo): boolean => !s.pinned && this.epochOf(s) <= cutoff);
+    return this.sorted().filter((s: SessionInfo): boolean =>
+      !s.pinned && this.epochOf(s) <= cutoff && !this.inAnyFolder(s.sessionId));
   }
 
   private sorted(): Array<SessionInfo> {
@@ -2509,6 +2718,32 @@ struct SessionsPage {
     }
     for (const s of this.recentSessions()) {
       out.push({ isFolder: false, session: s, key: this.rowKey(s) } as DisplayItem);
+    }
+    // 自建文件夹：排在近期会话之后、更早的会话折叠文件夹之前
+    for (const f of this.folders) {
+      const members = this.userFolderSessions(f);
+      let fsum = 0;
+      for (const s of members) {
+        fsum += this.unreadOf(s);
+      }
+      const open = this.userFolderOpen(f.id);
+      out.push({
+        isFolder: false, session: null, isUserFolder: true, userFolder: f,
+        key: 'ufrow-' + f.id + '-' + f.name + '-' + members.length + '-' + open + '-' + fsum,
+        folderCount: members.length, folderUnread: fsum
+      } as DisplayItem);
+      if (open) {
+        for (let i = 0; i < members.length; i++) {
+          const s = members[i];
+          out.push({
+            isFolder: false, session: s,
+            key: 'ufchild-' + f.id + '-' + this.rowKey(s) + (i === members.length - 1 ? '-last' : '')
+              + '-' + (this.dark ? 'D' : 'L') + this.fontScale + '-' + this.unreadOf(s)
+              + (s.pinned ? '-p' : '') + (s.running ? '-r' : ''),
+            isChild: true, childLast: i === members.length - 1
+          } as DisplayItem);
+        }
+      }
     }
     const old = this.folderSessions();
     if (old.length > 0) {
@@ -2626,6 +2861,148 @@ struct SessionsPage {
       const err = e as Error;
       promptAction.showToast({ message: '重命名失败: ' + err.message, duration: 2500 });
     }
+  }
+
+  // ── 自建文件夹（本地）：新建 / 移动对话到文件夹 / 展开折叠 / 长按删除 ──
+
+  private async loadFolders(): Promise<void> {
+    if (this.ctx === null) {
+      return;
+    }
+    try {
+      const raw = await getFolders(this.ctx);
+      const parsed = JSON.parse(raw) as Array<UserFolder>;
+      if (parsed !== null && parsed !== undefined) {
+        this.folders = parsed;
+      }
+    } catch (e) {
+      this.folders = [];
+    }
+  }
+
+  private async saveFolders(): Promise<void> {
+    if (this.ctx === null) {
+      return;
+    }
+    try {
+      await setFolders(this.ctx, JSON.stringify(this.folders));
+    } catch (e) {
+      // 忽略
+    }
+  }
+
+  private inAnyFolder(sid: string): boolean {
+    for (const f of this.folders) {
+      if (f.sids !== undefined && f.sids.indexOf(sid) >= 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private userFolderOpen(id: string): boolean {
+    return this.folderOpenIds.indexOf(id) >= 0;
+  }
+
+  private toggleUserFolder(id: string): void {
+    const next: Array<string> = [];
+    let had = false;
+    for (const x of this.folderOpenIds) {
+      if (x === id) {
+        had = true;
+      } else {
+        next.push(x);
+      }
+    }
+    if (!had) {
+      next.push(id);
+    }
+    this.folderOpenIds = next;
+  }
+
+  private userFolderSessions(f: UserFolder): Array<SessionInfo> {
+    return this.sorted().filter((s: SessionInfo): boolean =>
+      f.sids !== undefined && f.sids.indexOf(s.sessionId) >= 0);
+  }
+
+  private openMovePicker(sids: Array<string>): void {
+    this.moveSids = sids.slice();
+    this.newFolderName = '';
+    this.moveFoldersOpen = true;
+  }
+
+  private async moveToFolder(fid: string): Promise<void> {
+    const ids = this.moveSids.slice();
+    const next: Array<UserFolder> = [];
+    for (const f of this.folders) {
+      let sids = f.sids !== undefined
+        ? f.sids.filter((x: string): boolean => ids.indexOf(x) < 0) : [];
+      if (f.id === fid) {
+        sids = sids.concat(ids);
+      }
+      next.push({ id: f.id, name: f.name, sids: sids } as UserFolder);
+    }
+    this.folders = next;
+    await this.saveFolders();
+    this.moveFoldersOpen = false;
+    this.moveSids = [];
+    this.selectMode = false;
+    this.selectedIds = [];
+    promptAction.showToast({ message: '已移动到文件夹', duration: 1600 });
+  }
+
+  private async createFolderAndMove(): Promise<void> {
+    const name = this.newFolderName.trim();
+    if (name.length === 0) {
+      promptAction.showToast({ message: '先输入文件夹名称', duration: 1500 });
+      return;
+    }
+    const ids = this.moveSids.slice();
+    const next: Array<UserFolder> = [];
+    for (const f of this.folders) {
+      const sids = f.sids !== undefined
+        ? f.sids.filter((x: string): boolean => ids.indexOf(x) < 0) : [];
+      next.push({ id: f.id, name: f.name, sids: sids } as UserFolder);
+    }
+    const fid = 'uf-' + Date.now().toString();
+    next.push({ id: fid, name: name, sids: ids } as UserFolder);
+    this.folders = next;
+    this.folderOpenIds = this.folderOpenIds.concat([fid]);
+    await this.saveFolders();
+    this.moveFoldersOpen = false;
+    this.moveSids = [];
+    this.newFolderName = '';
+    this.selectMode = false;
+    this.selectedIds = [];
+    promptAction.showToast({ message: '已新建文件夹「' + name + '」', duration: 1600 });
+  }
+
+  private deleteFolder(f: UserFolder): void {
+    AlertDialog.show({
+      title: '删除文件夹',
+      message: '删除文件夹「' + f.name + '」？文件夹里的对话不会被删除，会回到列表。',
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      primaryButton: {
+        value: '取消',
+        action: () => {
+        }
+      },
+      secondaryButton: {
+        value: '删除',
+        fontColor: '#DC2626',
+        action: () => {
+          this.doDeleteFolder(f.id);
+        }
+      }
+    });
+  }
+
+  private async doDeleteFolder(fid: string): Promise<void> {
+    this.folders = this.folders.filter((f: UserFolder): boolean => f.id !== fid);
+    this.folderOpenIds = this.folderOpenIds.filter((x: string): boolean => x !== fid);
+    await this.saveFolders();
+    promptAction.showToast({ message: '文件夹已删除', duration: 1500 });
   }
 
   private async loadArchived(): Promise<void> {
@@ -2868,6 +3245,14 @@ struct SessionsPage {
     if (this.client === null) {
       return;
     }
+    // 统一出口：网关未运行（连接页已检出）→ 自动刷新直接返回，不探网；手动下拉/重试仍会真正请求
+    if (silent && AppStorage.Get<boolean>('hermes.gwDown') === true) {
+      this.loading = false;
+      if (this.sessions.length === 0 && this.errorText.length === 0) {
+        this.errorText = '网关未运行，请到连接页检查后重试';
+      }
+      return;
+    }
     this.loading = this.sessions.length === 0;
     if (!silent) {
       this.errorText = '';
@@ -2876,6 +3261,7 @@ struct SessionsPage {
       // M66：列表与「来过 N 天」/足迹热力同源——统一取 100 条（REST 上限 100），
       // 之前列表 30 条、热力另拉 100 条且含归档会话，导致主页来过天数与足迹页天数不一致
       const all = await this.client.sessions(100);
+      AppStorage.SetOrCreate('hermes.gwDown', false);
       // M42：旧归档记录缺摘要/时间 → 用服务端列表里的同 id 会话回填并落盘
       let backfilled = false;
       const liveById: Record<string, SessionInfo> = {} as Record<string, SessionInfo>;
@@ -3003,6 +3389,7 @@ struct SessionsPage {
           }
         }
         this.unread = nextU;
+        this.syncBadge();
       }
       setCachedSessions(this.sessions);
       this.noteLink(true);
@@ -3039,6 +3426,18 @@ struct SessionsPage {
   }
 
   /** M58：按是否存在运行中会话启停呼吸动画；M59：圆点显隐加延迟，避免思考/工具轮次间 run 抖动导致行闪烁 */
+  /** M226b：桌面图标未读角标——所有会话未读数之和（0 清除角标） */
+  private syncBadge(): void {
+    let total = 0;
+    for (const k of Object.keys(this.unread)) {
+      const v = this.unread[k];
+      if (v !== undefined && v > 0) {
+        total += v;
+      }
+    }
+    setUnreadBadge(total);
+  }
+
   private syncBreath(): void {
     let any = false;
     for (const s of this.sessions) {
@@ -3224,6 +3623,15 @@ interface DisplayItem {
   childLast?: boolean;
   isArchiveRow?: boolean;
   archivedItem?: ArchItem;
+  isUserFolder?: boolean;
+  userFolder?: UserFolder;
+}
+
+/** 自建对话文件夹（本地保存） */
+interface UserFolder {
+  id: string;
+  name: string;
+  sids: Array<string>;
 }
 
 /** M19：本地归档条目 */

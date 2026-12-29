@@ -340,6 +340,16 @@ export async function setArchivedList(context: common.Context, json: string): Pr
   await put(context, 'archive.list', json);
 }
 
+/** 自建对话文件夹（本地 JSON：[{ id, name, sids: Array<string> }]） */
+export async function getFolders(context: common.Context): Promise<string> {
+  const p = await pref(context);
+  return await p.get('folders.v1', '[]') as string;
+}
+
+export async function setFolders(context: common.Context, json: string): Promise<void> {
+  await put(context, 'folders.v1', json);
+}
+
 /** M226：来过足迹（本地累计 JSON：{ 'v:YYYY-MM-DD'|'s:<sessionId>': 'YYYY-MM-DD' }）——不随归档/删除会话缩水 */
 export async function getFootprint(context: common.Context): Promise<string> {
   const p = await pref(context);

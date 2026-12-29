@@ -105,6 +105,39 @@ struct AboutPage {
     return h !== undefined ? h : 0;
   }
 
+  /** 返回防重入：返回键/返回按钮连点或页面栈只剩本页时，退回设置页而不是直接退出应用 */
+  private leaving: boolean = false;
+
+  private goBack(): void {
+    if (this.leaving) {
+      return;
+    }
+    this.leaving = true;
+    try {
+      const len = parseInt(router.getLength());
+      if (isNaN(len) || len <= 1) {
+        router.replaceUrl({ url: 'pages/SettingsPage' });
+      } else {
+        router.back();
+      }
+    } catch (e) {
+      try {
+        router.replaceUrl({ url: 'pages/SettingsPage' });
+      } catch (e2) {
+        // 忽略
+      }
+    }
+    setTimeout(() => {
+      this.leaving = false;
+    }, 700);
+  }
+
+  /** 系统返回键走同一保护逻辑（返回上级菜单，不退出应用） */
+  onBackPress(): boolean {
+    this.goBack();
+    return true;
+  }
+
   pageTransition(): void {
     // M221：按华为「通用应用 UX 体验标准 2.1.5.1.1 层级转场」——左右位移、优先弹簧曲线、时长 ≥200ms：
     // push 新页整幅滑入（w→0）、旧页 -0.3w 视差；pop 当前页整幅滑回、下层页复位；全程不透明。
@@ -134,7 +167,7 @@ struct AboutPage {
           .justifyContent(FlexAlign.Center)
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
           .onClick(() => {
-            router.back();
+            this.goBack();
           })
           Text('关于')
             .fontSize(22 * this.fontScale)

@@ -302,6 +302,14 @@ struct ChatPage {
       this.loading = false;
       return;
     }
+    // 统一出口：连接页已检出网关未运行 → 会话内不再自动重连/刷新探网（点「重试」才尝试）
+    if (AppStorage.Get<boolean>('hermes.gwDown') === true) {
+      this.loading = false;
+      if (!fromCache) {
+        this.errorText = '网关未运行，请到连接页检查';
+      }
+      return;
+    }
     // M206：有上次的会话快照 → 立即渲染（不再整页 loading），随后 resumeSession(true) 静默校准
     const g = ensureGateway(server, cookie);
     this.bindGateway(g);
@@ -368,7 +376,7 @@ struct ChatPage {
     }
     // M201：切页回来时若 WS 仍连着（只是距上次收帧 >15s 的空闲），不要拆掉重连——
     // 原来 msSinceRecv()>15000 会 forceReconnect，导致切页瞬间误报断开；真死 socket 由保活/重连与 resume 失败重试兜底
-    if (!g.isConnected()) {
+    if (!g.isConnected() && AppStorage.Get<boolean>('hermes.gwDown') !== true) {
       this.livenessResume();
     }
   }
@@ -382,6 +390,7 @@ struct ChatPage {
     try {
       await g.forceReconnect();
       await this.resumeSession();
+      AppStorage.SetOrCreate('hermes.gwDown', false);
     } catch (e) {
       const err = e as Error;
       this.errorText = err.message.length > 0 ? err.message : '网络不稳定，请重试';
@@ -3707,8 +3716,32 @@ struct ChatPage {
       .translate({ x: navExitPopX() })
   }
 
+  /** 退出录音状态（松手后残留的语音模式/识别中）：不发送任何文字，只收尾 */
+  private exitVoiceState(): void {
+    if (this.holdVoice) {
+      this.holdAction = 'cancel';
+      this.finishHold();
+    }
+    if (this.voiceListening) {
+      this.voiceStop();
+    }
+    this.holdVoice = false;
+    this.holdAction = '';
+    this.holdRegion = 0;
+    this.holdText = '';
+    this.holdPendingFinal = '';
+    this.voicePartial = '';
+    this.voiceListening = false;
+    this.voiceMode = false;
+  }
+
   /** M217：系统返回键先关本页弹层（原来直接 pop 回会话列表、丢了当前会话位置） */
   onBackPress(): boolean {
+    // 录音/语音录入态下按返回键：先退出录音状态，不退出会话
+    if (this.voiceListening || this.holdVoice || this.voiceMode) {
+      this.exitVoiceState();
+      return true;
+    }
     if (this.modelConfirmVisible) {
       this.modelConfirmVisible = false;
       return true;

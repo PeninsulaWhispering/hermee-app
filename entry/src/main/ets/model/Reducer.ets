@@ -62,12 +62,64 @@ export function rowsFromResume(snapRows: Array<Record<string, Object>>): Array<C
       // role=tool / 纯 JSON 工具输出：折叠成一行灰色工具结果，不铺满屏
       out.push({ kind: 'tool', text: '工具结果 · ' + short(text, 80), running: false, collapsed: true, tag: '', msgId: msgId } as ChatRow);
     } else if (role === 'user') {
-      out.push({ kind: 'user', text: text, running: false, collapsed: false, tag: '', msgId: msgId } as ChatRow);
+      let shown = cleanUserText(text);
+      if (shown.length === 0 && text.trim().length > 0) {
+        shown = '[图片]';
+      }
+      out.push({ kind: 'user', text: shown, running: false, collapsed: false, tag: '', msgId: msgId } as ChatRow);
     } else {
       out.push({ kind: 'assistant', text: text, running: false, collapsed: false, tag: '', msgId: msgId } as ChatRow);
     }
   }
   return out;
+}
+
+/**
+ * 清理网关注入到用户消息里的附属内容，只留用户自己写/发的文字：
+ * - 图片占位 [Image attached at: /path] / [Image attached: url]（图片本身以附件形式挂在轮次上）
+ * - [screenshot] 等占位行
+ * - 插件注入的上下文快照尾段（如「fnOS 面板目录（本轮快照……」，附在用户正文之后的一整段）
+ */
+function cleanUserText(text: string): string {
+  let t = text;
+  let guard = 0;
+  while (guard < 24) {
+    guard++;
+    const i1 = t.indexOf('[Image attached at:');
+    const i2 = t.indexOf('[Image attached:');
+    let i = -1;
+    if (i1 >= 0 && i2 >= 0) {
+      i = i1 < i2 ? i1 : i2;
+    } else if (i1 >= 0) {
+      i = i1;
+    } else {
+      i = i2;
+    }
+    if (i < 0) {
+      break;
+    }
+    const close = t.indexOf(']', i);
+    if (close < 0) {
+      t = t.substring(0, i);
+      break;
+    }
+    t = t.substring(0, i) + t.substring(close + 1);
+  }
+  const lines = t.split('\n');
+  const kept: Array<string> = [];
+  for (const ln of lines) {
+    const s = ln.trim();
+    if (s === '[screenshot]' || s === '[image]' || s === '[file]') {
+      continue;
+    }
+    kept.push(ln);
+  }
+  t = kept.join('\n');
+  const mk = t.indexOf('fnOS 面板目录（本轮快照');
+  if (mk > 0) {
+    t = t.substring(0, mk);
+  }
+  return t.trim();
 }
 
 /** M91：上下文压缩摘要行（服务端注入的 CONTEXT COMPACTION 参考消息 / compaction 行） */

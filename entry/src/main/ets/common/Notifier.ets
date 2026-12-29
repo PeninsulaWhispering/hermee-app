@@ -42,8 +42,26 @@ export async function loadNotifyPrefs(ctx: common.Context): Promise<void> {
   }
 }
 
+/** 桌面应用图标未读角标（数字小圆点）：传 0 清除；失败静默（部分机型/未开通知时不支持） */
+export async function setUnreadBadge(n: number): Promise<void> {
+  let v = Math.floor(n);
+  if (isNaN(v) || v < 0) {
+    v = 0;
+  }
+  if (v > 99) {
+    v = 99;
+  }
+  try {
+    await notificationManager.setBadgeNumber(v);
+  } catch (e) {
+    const err = e as Error;
+    hilog.warn(0x0000, TAG, 'badge err ' + err.message);
+  }
+}
+
 export function setAppForeground(v: boolean): void {
   appForeground = v;
+  hilog.info(0x0000, TAG, 'appForeground=' + v);
 }
 
 export function setNotifierBundle(b: string): void {
@@ -132,9 +150,11 @@ export async function notifyTurnEvent(sessionId: string, title: string, text: st
   force: boolean = false): Promise<void> {
   if (!force) {
     if (appForeground) {
+      hilog.info(0x0000, TAG, 'skip: foreground ' + title);
       return; // 前台运行时不发
     }
     if (!notifyAll) {
+      hilog.info(0x0000, TAG, 'skip: notifyAll off ' + title);
       return; // 总开关关闭
     }
   }
@@ -228,6 +248,9 @@ export function onGatewayEvent(e: GatewayEvent): void {
   try {
     const t = e.type;
     const p = e.payload;
+    if (t === 'message.complete' || t === 'approval.request' || t === 'clarify.request') {
+      hilog.info(0x0000, TAG, 'evt ' + t + ' fg=' + appForeground + ' perm=' + permissionReady);
+    }
     if (t === 'message.start' || t === 'message.delta' || t === 'message.interim'
       || t === 'reasoning.delta' || t === 'reasoning.available'
       || t === 'thinking.delta' || t === 'thinking.available'

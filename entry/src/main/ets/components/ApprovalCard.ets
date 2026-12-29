@@ -17,16 +17,29 @@ export struct ApprovalCard {
     Column() {
       Text('需要审批').fontSize(14 * this.fontScale).fontWeight(FontWeight.Bold)
         .fontColor(this.dark ? '#F3F4F6' : '#182431')
-      if (this.approval !== null && this.approval!.command.length > 0) {
-        Text(this.approval!.command).fontSize(13 * this.fontScale).fontColor(this.dark ? '#B8BEC9' : '#4B5563')
-          .padding(6).borderRadius(6).backgroundColor(this.dark ? '#232936' : '#ECEFF3').width('100%')
-          .margin({ top: 6 })
+      // 命令/说明可能很长：放进限高滚动区，底部审批按钮固定露出（原来长内容把按钮挤出屏幕且滑不动）
+      Scroll() {
+        Column() {
+          if (this.approval !== null && this.approval!.command.length > 0) {
+            Text(this.approval!.command).fontSize(13 * this.fontScale).fontColor(this.dark ? '#B8BEC9' : '#4B5563')
+              .padding(6).borderRadius(6).backgroundColor(this.dark ? '#232936' : '#ECEFF3').width('100%')
+          }
+          if (this.approval !== null && this.approval!.description.length > 0) {
+            Text(this.approval!.description).fontSize(12 * this.fontScale).fontColor(this.dark ? '#99EBEEF5' : '#55606E')
+              .margin({ top: 4 }).width('100%')
+          }
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
       }
-      if (this.approval !== null && this.approval!.description.length > 0) {
-        Text(this.approval!.description).fontSize(12 * this.fontScale).fontColor(this.dark ? '#99EBEEF5' : '#55606E')
-          .margin({ top: 4 })
-      }
-      Row({ space: 8 }) {
+      .width('100%')
+      .constraintSize({ maxHeight: 300 })
+      .scrollBar(BarState.Auto)
+      .edgeEffect(EdgeEffect.Spring)
+      .align(Alignment.TopStart)
+      .margin({ top: 6 })
+
+      Flex({ wrap: FlexWrap.Wrap }) {
         if (this.approval !== null) {
           ForEach(this.approval!.choices, (c: string, idx: number) => {
             Button(c).fontSize(13 * this.fontScale).height(34)
@@ -34,6 +47,7 @@ export struct ApprovalCard {
               .backgroundColor(idx === 0 ? this.accent() : (this.dark ? '#2E3340' : '#ECEFF3'))
               .fontColor(idx === 0 ? AppTheme.onAccent() : (this.dark ? '#B8BEC9' : '#4B5563'))
               .borderRadius(idx === 0 ? 8 : 999)
+              .margin({ right: 8, top: 8 })
               .onClick(() => {
                 if (this.onAnswer !== null) {
                   this.onAnswer!(c);
@@ -42,7 +56,7 @@ export struct ApprovalCard {
           }, (c: string) => c)
         }
       }
-      .margin({ top: 10 })
+      .width('100%')
     }
     .padding(12)
     .borderRadius(12)
