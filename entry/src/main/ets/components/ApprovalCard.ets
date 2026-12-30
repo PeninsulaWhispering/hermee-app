@@ -1,5 +1,6 @@
 import { ApprovalItem } from '../model/Reducer';
 import { AppTheme } from '../common/AppTheme';
+import { curves } from '@kit.ArkUI';
 
 /** 审批卡（§8.1）：批D 深色化——白卡/深卡，蓝主钮灰次钮随主题换色 */
 @Component
@@ -64,5 +65,6 @@ export struct ApprovalCard {
     .border({ width: 1, color: this.dark ? '#2E3340' : '#14182431' })
     .width('94%')
     .margin({ bottom: 6 })
+    .transition(TransitionEffect.OPACITY.animation({ duration: 300, curve: curves.springMotion(0.32, 0.85) }))
   }
 }

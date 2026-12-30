@@ -740,6 +740,7 @@ struct CronPage {
         .onClick(() => {
           this.confirmDeleteId = '';
         })
+        .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
       }
 
     }

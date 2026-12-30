@@ -3294,6 +3294,7 @@ struct ChatPage {
     .width('100%')
     .constraintSize({ maxWidth: 640 })
     .padding({ left: 10, right: 10, bottom: 6 })
+    .transition(TransitionEffect.OPACITY.animation({ duration: 240, curve: curves.springMotion(0.3, 0.9) }))
   }
 
   /** M19：＋ 菜单行 */
@@ -3770,6 +3771,7 @@ struct ChatPage {
     .onClick(() => {
       this.showAgents = false;
     })
+    .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
   }
 
   pageTransition(): void {
@@ -4084,6 +4086,7 @@ struct ChatPage {
           .width('100%')
           .padding({ left: 12, right: 12, top: 4, bottom: 4 })
           .backgroundColor(this.cCard())
+          .transition(TransitionEffect.OPACITY.animation({ duration: 280, curve: curves.springMotion(0.32, 0.85) }))
         }
 
         // 消息流
@@ -4388,6 +4391,7 @@ struct ChatPage {
           .systemMaterial(VisualFx.barMaterial())
         .backgroundBlurStyle(VisualFx.barBlur())
           .margin({ bottom: 6 })
+          .transition(TransitionEffect.OPACITY.animation({ duration: 300, curve: curves.springMotion(0.32, 0.85) }))
         }
 
         // 子智能体入口（从顶栏挪到这里，不再和标题/模型/审批 chip 重叠）：有子代理时在输入条上方显示一条细带
@@ -4794,6 +4798,7 @@ struct ChatPage {
         .onClick(() => {
           this.showPlusMenu = false;
         })
+        .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
       }
 
       // M19：全屏编辑（长按 ＋ 进入）
@@ -4865,6 +4870,7 @@ struct ChatPage {
           top: this.sysTop() + 6,
           bottom: this.navInset() + 10
         })
+        .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
       }
 
       // 模型选择浮层（M131：照桌面端 model-catalog-menu——搜索框 + 提供商筛选 + 按提供商分组 + 能力徽标 + 思考档展开 + 刷新模型）
@@ -5171,6 +5177,7 @@ struct ChatPage {
         .onClick(() => {
           this.showModelPicker = false;
         })
+        .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
       }
 
       // M133：模型切换确认（网关选择守卫 confirm_required：费用 / 数据策略 / 大上下文）
@@ -5235,6 +5242,7 @@ struct ChatPage {
         .onClick(() => {
           this.cancelModelSwitch();
         })
+        .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
       }
 
       // 思考深度选择浮层（底部抽屉，§8.5：会话级 reasoning 覆盖）
@@ -5311,6 +5319,7 @@ struct ChatPage {
         .onClick(() => {
           this.showEffortPicker = false;
         })
+        .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
       }
 
       // M137：审批模式浮层（手动 / 智能 / 关闭）
@@ -5389,6 +5398,7 @@ struct ChatPage {
         .onClick(() => {
           this.showApprovalPicker = false;
         })
+        .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
       }
 
       // M142：智能体面板（子代理派生树）
@@ -5454,6 +5464,7 @@ struct ChatPage {
         .padding({ bottom: 110 })
         .backgroundColor('#00000066')
         .hitTestBehavior(HitTestMode.None)
+        .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
       }
 
       // M28/M30：右侧消息时间线（仅用户滑动时淡入显示，松手 1.2s 后淡出隐藏；点/拖快速定位）

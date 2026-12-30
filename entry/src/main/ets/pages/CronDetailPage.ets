@@ -945,6 +945,7 @@ struct CronDetailPage {
         .onClick(() => {
           this.confirmDelete = false;
         })
+        .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
       }
 
       if (this.confirmStop) {
@@ -1003,6 +1004,7 @@ struct CronDetailPage {
         .onClick(() => {
           this.confirmStop = false;
         })
+        .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
       }
     }
     .width('100%')

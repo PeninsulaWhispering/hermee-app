@@ -502,6 +502,7 @@ struct ModelSettingsPage {
     .onClick(() => {
       this.pickerOpen = false;
     })
+    .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
   }
 
   pageTransition(): void {
@@ -803,6 +804,7 @@ struct ModelSettingsPage {
         .onClick(() => {
           this.cancelMainSwitch();
         })
+        .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
       }
     }
     .width('100%')

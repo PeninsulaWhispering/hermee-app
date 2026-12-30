@@ -1085,6 +1085,7 @@ struct SessionsPage {
       .onClick(() => {
         this.renameId = '';
       })
+      .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
     }
 
     // M19：来过 N 天 · 足迹
@@ -1152,6 +1153,7 @@ struct SessionsPage {
       .onClick(() => {
         this.heatOpen = false;
       })
+      .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
     }
 
     // 删除确认弹窗（自绘，跟随 App 外观设置，不再用系统 AlertDialog 以免跟随系统深浅变味）
@@ -1211,6 +1213,7 @@ struct SessionsPage {
       .onClick(() => {
         this.pendingDeleteId = '';
       })
+      .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
     }
 
     // M217：多选批量删除二次确认弹窗（样式同单条删除确认）
@@ -1271,6 +1274,7 @@ struct SessionsPage {
       .onClick(() => {
         this.multiDeleteConfirm = false;
       })
+      .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
     }
 
     // M35：底部悬浮三键（覆盖在内容之上，玻璃透出列表）；M39：多选模式下让位给底部批量操作栏
@@ -1345,6 +1349,7 @@ struct SessionsPage {
       .onClick(() => {
         this.menuSid = '';
       })
+      .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
     }
     // 自建文件夹：移动到文件夹 / 新建文件夹 底部面板
     if (this.moveFoldersOpen) {
@@ -1448,6 +1453,7 @@ struct SessionsPage {
       .onClick(() => {
         this.moveFoldersOpen = false;
       })
+      .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
     }
 
     // M216：文件树侧滑面板（右侧抽屉 + 暗色遮罩）
@@ -1588,6 +1594,7 @@ struct SessionsPage {
       .onClick(() => {
         this.showFiles = false;
       })
+      .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
     }
     // M225：文件预览覆盖层（全屏，盖在文件树面板之上；文本/代码可长按选择复制）
     if (this.pvOpen) {
@@ -1741,6 +1748,7 @@ struct SessionsPage {
       .height('100%')
       .padding({ left: 14, right: 14, bottom: this.sysBottom() + 12 })
       .backgroundColor(this.dark ? '#0B0C0F' : '#F1F3F5')
+      .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
     }
     }
     .width('100%')
