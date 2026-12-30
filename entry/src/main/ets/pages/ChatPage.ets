@@ -4308,8 +4308,11 @@ struct ChatPage {
                         this.clarifySelection = m;
                       })
                     Text(c).fontSize(13 * this.fontScale).fontColor(this.dark ? '#D1D5DB' : '#374151')
+                      .layoutWeight(1)
+                      .margin({ left: 6 })
                   }
                   .width('100%')
+                  .alignItems(VerticalAlign.Top)
                   .margin({ top: 4 })
                 }, (c: string) => c)
               }
