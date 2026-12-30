@@ -11,7 +11,7 @@ struct WidgetCard {
   build() {
     Column() {
       Row() {
-        Text('家里 Hermes')
+        Text('我的 Hermes')
           .fontSize(13)
           .fontWeight(FontWeight.Medium)
           .fontColor('#1F2937')
@@ -30,12 +30,13 @@ struct WidgetCard {
       .width('100%')
       .alignItems(VerticalAlign.Center)
 
+      Blank()
+
       Text(this.unreadText)
         .fontSize(24)
         .fontWeight(FontWeight.Bold)
         .fontColor('#111827')
         .maxLines(1)
-        .margin({ top: 6 })
 
       Text(this.pendingText)
         .fontSize(11)
@@ -43,12 +44,11 @@ struct WidgetCard {
         .maxLines(1)
         .margin({ top: 4 })
 
-      Blank()
-
       Text(this.timeText.length > 0 ? '更新于 ' + this.timeText : '')
         .fontSize(9)
         .fontColor('#9CA3AF')
         .maxLines(1)
+        .margin({ top: 5 })
     }
     .width('100%')
     .height('100%')
