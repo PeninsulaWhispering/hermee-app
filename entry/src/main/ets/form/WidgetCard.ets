@@ -3,49 +3,59 @@
 struct WidgetCard {
   @LocalStorageProp('online') online: boolean = false;
   @LocalStorageProp('statusText') statusText: string = '离线';
-  @LocalStorageProp('todoText') todoText: string = '待办 --';
+  @LocalStorageProp('unreadText') unreadText: string = '未读 --';
+  @LocalStorageProp('pendingText') pendingText: string = '待审批 -- · 待回答 --';
   @LocalStorageProp('timeText') timeText: string = '';
   @LocalStorageProp('bundleName') bundleName: string = '';
 
   build() {
     Column() {
-      Text('家里 Hermes')
-        .fontSize(13)
-        .fontWeight(FontWeight.Bold)
-        .fontColor('#182431')
-        .maxLines(1)
-        .width('100%')
-      Row({ space: 4 }) {
-        Text('●')
-          .fontSize(9)
-          .fontColor(this.online ? '#22C55E' : '#9CA3AF')
-        Text(this.statusText)
-          .fontSize(11)
-          .fontColor(this.online ? '#15803D' : '#6B7280')
+      Row() {
+        Text('家里 Hermes')
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#1F2937')
+          .maxLines(1)
+        Blank()
+        Row() {
+          Circle({ width: 7, height: 7 })
+            .fill(this.online ? '#22C55E' : '#9CA3AF')
+          Text(this.statusText)
+            .fontSize(11)
+            .fontColor(this.online ? '#16A34A' : '#6B7280')
+            .margin({ left: 3 })
+            .maxLines(1)
+        }
       }
+      .width('100%')
       .alignItems(VerticalAlign.Center)
-      .margin({ top: 2 })
+
+      Text(this.unreadText)
+        .fontSize(24)
+        .fontWeight(FontWeight.Bold)
+        .fontColor('#111827')
+        .maxLines(1)
+        .margin({ top: 6 })
+
+      Text(this.pendingText)
+        .fontSize(11)
+        .fontColor('#4B5563')
+        .maxLines(1)
+        .margin({ top: 4 })
 
       Blank()
 
-      Text(this.todoText)
-        .fontSize(22)
-        .fontWeight(FontWeight.Bold)
-        .fontColor('#182431')
+      Text(this.timeText.length > 0 ? '更新于 ' + this.timeText : '')
+        .fontSize(9)
+        .fontColor('#9CA3AF')
         .maxLines(1)
-        .width('100%')
-      Text(this.timeText.length > 0 ? ('更新于 ' + this.timeText) : ' ')
-        .fontSize(10)
-        .fontColor('#8A93A3')
-        .margin({ top: 2 })
-        .width('100%')
     }
     .width('100%')
     .height('100%')
-    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+    .padding(14)
     .alignItems(HorizontalAlign.Start)
-    .backgroundColor('#F7F9FC')
-    .borderRadius(16)
+    .justifyContent(FlexAlign.Start)
+    .backgroundColor('#FFFFFF')
     .onClick(() => {
       postCardAction(this, {
         action: 'router',

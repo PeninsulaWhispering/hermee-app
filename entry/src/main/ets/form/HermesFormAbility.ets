@@ -2,9 +2,8 @@ import { formBindingData, FormExtensionAbility, formInfo, formProvider } from '@
 import { Want, common, bundleManager } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ApiClient } from '../net/HttpClient';
-import { getServer, getCookie, getUsername, getPassword } from '../common/Prefs';
-import { ApiError } from '../model/Types';
-import { CronJob as NetCronJob } from '../net/HttpClient';
+import { getServer, getCookie } from '../common/Prefs';
+import { CardStatsData, readCardStats, rememberFormId, forgetFormId } from '../common/CardStats';
 
 const DOMAIN: number = 0x0000;
 const TAG: string = 'HERMES_FORM';
@@ -13,7 +12,8 @@ const TAG: string = 'HERMES_FORM';
 interface CardData {
   online: boolean;
   statusText: string;
-  todoText: string;
+  unreadText: string;
+  pendingText: string;
   timeText: string;
   bundleName: string;
 }
@@ -27,14 +27,20 @@ function nowHM(): string {
   return two(d.getHours()) + ':' + two(d.getMinutes());
 }
 
-/** 拉取卡片数据：/api/status 判断在线，/api/cron/jobs 统计启用中的例行任务数作为「待办」 */
+/** 拉取卡片数据：/api/status 判断在线；未读对话数 / 待审批 / 待回答 读应用进程写入的统计快照 */
 async function loadCardData(ctx: common.Context): Promise<CardData> {
-  const out: CardData = { online: false, statusText: '离线', todoText: '待办 --', timeText: nowHM(), bundleName: '' };
+  const out: CardData = {
+    online: false, statusText: '离线', unreadText: '未读 --', pendingText: '待审批 -- · 待回答 --',
+    timeText: nowHM(), bundleName: ''
+  };
   try {
     out.bundleName = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).name;
   } catch (e) {
     out.bundleName = '';
   }
+  const st: CardStatsData = readCardStats(ctx);
+  out.unreadText = '未读 ' + st.unread.toString();
+  out.pendingText = '待审批 ' + st.approval.toString() + ' · 待回答 ' + st.clarify.toString();
   try {
     const server = await getServer(ctx);
     if (server.length === 0) {
@@ -44,44 +50,17 @@ async function loadCardData(ctx: common.Context): Promise<CardData> {
     const client = new ApiClient(server, await getCookie(ctx));
     let running = false;
     try {
-      const st = await client.status(5000);
-      running = st.ok && st.gatewayRunning;
+      const info = await client.status(5000);
+      running = info.ok && info.gatewayRunning;
     } catch (e) {
       running = false;
     }
-    if (!running) {
+    if (running) {
+      out.online = true;
+      out.statusText = '在线';
+    } else {
       out.online = false;
       out.statusText = '离线';
-      return out;
-    }
-    out.online = true;
-    out.statusText = '在线';
-    try {
-      let jobs: Array<NetCronJob> = [];
-      try {
-        jobs = await client.cronJobs();
-      } catch (e) {
-        const ae = e as ApiError;
-        if (ae.code === 401) {
-          const u = await getUsername(ctx);
-          const p = await getPassword(ctx);
-          if (u.length > 0 && p.length > 0) {
-            const lr = await client.login(u, p);
-            if (lr.ok) {
-              jobs = await client.cronJobs();
-            }
-          }
-        }
-      }
-      let n = 0;
-      for (const j of jobs) {
-        if (j.enabled) {
-          n++;
-        }
-      }
-      out.todoText = n.toString() + ' 个待办';
-    } catch (e2) {
-      out.todoText = '待办 --';
     }
   } catch (e) {
     hilog.warn(DOMAIN, TAG, 'loadCardData fail');
@@ -101,14 +80,19 @@ export default class HermesFormAbility extends FormExtensionAbility {
     } catch (e) {
       bn = '';
     }
-    const init: CardData = { online: false, statusText: '…', todoText: '待办 --', timeText: '', bundleName: bn };
+    const init: CardData = {
+      online: false, statusText: '…', unreadText: '未读 --', pendingText: '待审批 -- · 待回答 --',
+      timeText: '', bundleName: bn
+    };
     if (formId !== undefined && formId !== null && formId.length > 0) {
+      rememberFormId(this.context as common.Context, formId);
       this.refreshLater(formId);
     }
     return formBindingData.createFormBindingData(init);
   }
 
   onUpdateForm(formId: string): void {
+    rememberFormId(this.context as common.Context, formId);
     this.refreshLater(formId);
   }
 
@@ -118,6 +102,7 @@ export default class HermesFormAbility extends FormExtensionAbility {
 
   onRemoveForm(formId: string): void {
     hilog.info(DOMAIN, TAG, 'onRemoveForm ' + formId);
+    forgetFormId(this.context as common.Context, formId);
   }
 
   onAcquireFormState(want: Want): formInfo.FormState {
@@ -128,7 +113,7 @@ export default class HermesFormAbility extends FormExtensionAbility {
     const ctx = this.context as common.Context;
     loadCardData(ctx).then((data: CardData) => {
       formProvider.updateForm(formId, formBindingData.createFormBindingData(data)).then(() => {
-        hilog.info(DOMAIN, TAG, 'updateForm ok online=' + data.online + ' ' + data.todoText);
+        hilog.info(DOMAIN, TAG, 'updateForm ok online=' + data.online + ' ' + data.unreadText);
       }).catch(() => {
         hilog.warn(DOMAIN, TAG, 'updateForm fail');
       });

@@ -6,6 +6,7 @@ import common from '@ohos.app.ability.common';
 import { getNotifyEnabled, getNotifyKindEnabled } from './Prefs';
 import { setBgTurnActive } from './BgTask';
 import { GatewayEvent } from '../net/WsClient';
+import { cardApprovalPending, cardApprovalSettled, cardClarifyPending, cardClarifySettled } from './CardStats';
 
 /**
  * 批D 第 3 项：本地通知。
@@ -244,10 +245,48 @@ function clip(text: string): string {
  * - 维护「有会话在跑」→ 后台保活长时任务按需起停（退出会话页也不会被误停）；
  * - 发后台通知（回复完成 / 等你审批 / 等你回答），不依赖聊天页实例存活。
  */
+function statKey(p: Record<string, Object>, fallback: string): string {
+  if (typeof p['prompt_id'] === 'string' && (p['prompt_id'] as string).length > 0) {
+    return p['prompt_id'] as string;
+  }
+  if (typeof p['request_id'] === 'string' && (p['request_id'] as string).length > 0) {
+    return p['request_id'] as string;
+  }
+  return fallback;
+}
+
+/** 服务端→客户端请求（旧线 approval / clarify）：卡片待审批、待回答计数 */
+export function onGatewayServerRequest(method: string, reqId: string, p: Record<string, Object>): void {
+  try {
+    if (method === 'approval') {
+      cardApprovalPending(statKey(p, reqId));
+    } else if (method === 'clarify') {
+      cardClarifyPending(statKey(p, reqId));
+    }
+  } catch (err) {
+    // 忽略统计异常
+  }
+}
+
 export function onGatewayEvent(e: GatewayEvent): void {
   try {
     const t = e.type;
     const p = e.payload;
+    if (t === 'approval.request') {
+      cardApprovalPending(statKey(p, e.sessionId));
+    } else if (t === 'approval.settled' || t === 'approval.answered' || t === 'approval.responded') {
+      cardApprovalSettled(statKey(p, ''));
+    } else if (t === 'clarify.request') {
+      cardClarifyPending(statKey(p, e.sessionId));
+    } else if (t === 'clarify.settled' || t === 'clarify.answered' || t === 'clarify.responded') {
+      cardClarifySettled(statKey(p, ''));
+    } else if (t === 'request.cancel') {
+      const id = typeof p['id'] === 'string' ? p['id'] as string : '';
+      if (id.length > 0) {
+        cardApprovalSettled(id);
+        cardClarifySettled(id);
+      }
+    }
     if (t === 'message.complete' || t === 'approval.request' || t === 'clarify.request') {
       hilog.info(0x0000, TAG, 'evt ' + t + ' fg=' + appForeground + ' perm=' + permissionReady);
     }

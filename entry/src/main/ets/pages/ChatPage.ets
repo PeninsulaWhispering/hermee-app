@@ -6,6 +6,7 @@ import util from '@ohos.util';
 import { getServer, getCookie , getChatMetaAll, setChatMetaAll, getModelVisible, setModelVisible } from '../common/Prefs';
 import { ApiClient, ModelOption } from '../net/HttpClient';
 import { Gateway } from '../net/Gateway';
+import { cardApprovalSettled, cardClarifySettled } from '../common/CardStats';
 import { GatewayEvent, ServerRequest } from '../net/WsClient';
 import { ensureGateway, getGateway, setLastPick, getLastPick } from '../store/AppSession';
 import { DerivedTokens, argb } from '../common/theme';
@@ -1158,6 +1159,7 @@ struct ChatPage {
         p['choice'] = choice;
         await g.call('approval.respond', p, g.longTimeout());
       }
+      cardApprovalSettled(a.promptId.length > 0 ? a.promptId : a.legacyRequestId);
     } catch (e) {
       promptAction.showToast({ message: '审批应答失败', duration: 2500 });
     }
@@ -1229,6 +1231,7 @@ struct ChatPage {
         p['answer'] = this.clarifyAnswerOf(c.questions[0]);
         await g.call('clarify.respond', p, g.longTimeout());
       }
+      cardClarifySettled(c.promptId.length > 0 ? c.promptId : c.legacyRequestId);
       this.clarify = null;
     } catch (e) {
       promptAction.showToast({ message: '提问应答失败，请重试', duration: 2500 });

@@ -15,6 +15,7 @@ import { SessionInfo } from '../model/Types';
 import { AppTheme } from '../common/AppTheme';
 import { takePendingJump } from '../../entryability/EntryAbility';
 import { setUnreadBadge } from '../common/Notifier';
+import { setCardUnread, syncCardStats } from '../common/CardStats';
 import { curves } from '@kit.ArkUI';
 
 /** M7批C 第 7 项：超 N 天归入「更早的会话」折叠行（纯客户端分组，不改服务端数据） */
@@ -136,6 +137,7 @@ struct SessionsPage {
 
   async aboutToAppear(): Promise<void> {
     this.ctx = getContext(this) as common.Context;
+    syncCardStats();
     const server = await getServer(this.ctx);
     let cookie = await getCookie(this.ctx);
     if (cookie.length === 0) {
@@ -3452,13 +3454,16 @@ struct SessionsPage {
   /** M226b：桌面图标未读角标——所有会话未读数之和（0 清除角标） */
   private syncBadge(): void {
     let total = 0;
+    let convs = 0;
     for (const k of Object.keys(this.unread)) {
       const v = this.unread[k];
       if (v !== undefined && v > 0) {
         total += v;
+        convs++;
       }
     }
     setUnreadBadge(total);
+    setCardUnread(convs);
   }
 
   private syncBreath(): void {
