@@ -121,6 +121,9 @@ struct SessionsPage {
   private ctx: common.Context | null = null;
   // 系统深浅色切换（EntryAbility 配置更新）→ 跟随系统时即时重刷
   @StorageProp('themeTick') @Watch('onThemeTick') themeTick: number = 0;
+  /** 通知点击（热启动）时间戳：EntryAbility 写入，本页收到即跳转对应会话 */
+  @StorageProp('hermes.jumpTick') @Watch('onJumpTick') jumpTick: number = 0;
+  private jumpTimer: number = -1;
 
   async onThemeTick(): Promise<void> {
     if (this.ctx === null) {
@@ -192,10 +195,29 @@ struct SessionsPage {
     }
     this.startPolling();
     // 批D：通知点击跳转（EntryAbility 从 want.parameters 取 session_id 存全局）
+    // 延迟 720ms：ConnectPage 用 replaceWithFade 进来时 520ms 后会 router.clear() 收敛栈，
+    // 若在此之前就 push 会话页，clear 会把会话页之下的会话列表一起清掉 → 返回键直接退出 App
+    this.scheduleJump(720);
+  }
+
+  /** 热启动（App 已在前台/后台）点通知：EntryAbility 写 jumpTick，本页立即跳转 */
+  onJumpTick(): void {
+    this.scheduleJump(0);
+  }
+
+  private scheduleJump(delay: number): void {
     const jump = takePendingJump();
-    if (jump.length > 0) {
-      router.pushUrl({ url: 'pages/ChatPage', params: { sessionId: jump, title: '会话' } as ChatParams });
+    if (jump.length === 0) {
+      return;
     }
+    if (this.jumpTimer >= 0) {
+      clearTimeout(this.jumpTimer);
+      this.jumpTimer = -1;
+    }
+    this.jumpTimer = setTimeout(() => {
+      this.jumpTimer = -1;
+      router.pushUrl({ url: 'pages/ChatPage', params: { sessionId: jump, title: '会话' } as ChatParams });
+    }, delay);
   }
 
   /** 批D：设置页改完外观/字号切回本页即时生效 */

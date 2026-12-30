@@ -49,6 +49,8 @@ export default class EntryAbility extends UIAbility {
         const sid = params['session_id'] as string;
         if (sid !== undefined && sid !== null && sid.length > 0) {
           pendingJumpSessionId = sid;
+          // 热启动（App 已在后台/前台）时通知点击不会重建页面：用 AppStorage 时间戳通知会话列表立即跳转
+          AppStorage.SetOrCreate('hermes.jumpTick', Date.now());
         }
       }
     } catch (e) {

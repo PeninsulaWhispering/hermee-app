@@ -8,6 +8,7 @@ export interface StatusInfo {
   authRequired: boolean;
   gatewayRunning: boolean;   // M7批C 第 5 项：/api/status 的 gateway_running（缺省=视为在线）
   ok: boolean;
+  httpCode: number;          // /api/status 的 HTTP 状态码（0=网络层失败没拿到响应）
 }
 
 export interface MeInfo {

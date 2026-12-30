@@ -3787,6 +3787,22 @@ struct ChatPage {
     this.voiceMode = false;
   }
 
+  /** M226：返回统一出口——栈里没有上一页（如从通知直接冷启动进会话、栈被收敛成只剩本页）时
+   *  回对话主页而不是退出 App */
+  private goBackToList(): void {
+    let len = 0;
+    try {
+      len = parseInt(router.getLength());
+    } catch (e) {
+      len = 0;
+    }
+    if (isNaN(len) || len <= 1) {
+      replaceWithFade('pages/SessionsPage');
+    } else {
+      router.back();
+    }
+  }
+
   /** M217：系统返回键先关本页弹层（原来直接 pop 回会话列表、丢了当前会话位置） */
   onBackPress(): boolean {
     // 录音/语音录入态下按返回键：先退出录音状态，不退出会话
@@ -3834,6 +3850,17 @@ struct ChatPage {
       this.fullEdit = false;
       return true;
     }
+    // M226：栈里只剩本页时返回键回对话主页，不退出 App
+    let len = 0;
+    try {
+      len = parseInt(router.getLength());
+    } catch (e) {
+      len = 0;
+    }
+    if (isNaN(len) || len <= 1) {
+      this.goBackToList();
+      return true;
+    }
     return false;
   }
 
@@ -3856,7 +3883,7 @@ struct ChatPage {
           .accessibilityText('返回')
           .accessibilityGroup(true)
           .onClick(() => {
-            router.back();
+            this.goBackToList();
           })
           Column({ space: 1 }) {
             Text(this.title)

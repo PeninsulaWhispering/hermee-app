@@ -21,6 +21,7 @@ import promptAction from '@ohos.promptAction';
 import { vibrator } from '@kit.SensorServiceKit';
 import { curves } from '@kit.ArkUI';
 import { connection } from '@kit.NetworkKit';
+import { NET_NOT_GATEWAY_MSG, NET_GW_DOWN_MSG } from '../common/NetErr';
 
 /** 局域网自动发现的候选网关设备 */
 interface LanDev {
@@ -415,6 +416,37 @@ struct ConnectPage {
     }
   }
 
+  /** 轻点识别：按下后 380ms 内抬起且位移 <12vp 才算单击（长按不触发飞行，也不做拖动） */
+  private craneDownTime: number = 0;
+  private craneDownX: number = 0;
+  private craneDownY: number = 0;
+  private craneDownOk: boolean = false;
+  private craneOnTouchLight(e: TouchEvent): void {
+    if (e.type === TouchType.Down) {
+      const tp = e.touches[0];
+      this.craneDownTime = Date.now();
+      this.craneDownX = tp.windowX;
+      this.craneDownY = tp.windowY;
+      this.craneDownOk = true;
+      return;
+    }
+    if (e.type === TouchType.Move) {
+      if (this.craneDownOk && e.touches.length > 0) {
+        const dx = e.touches[0].windowX - this.craneDownX;
+        const dy = e.touches[0].windowY - this.craneDownY;
+        if (dx * dx + dy * dy > 144) {
+          this.craneDownOk = false;
+        }
+      }
+      return;
+    }
+    // Up / Cancel：仅 380ms 内、无明显位移的抬起算单击
+    const ok = e.type === TouchType.Up && this.craneDownOk && Date.now() - this.craneDownTime < 380;
+    this.craneDownOk = false;
+    if (ok) {
+      this.craneOnTap();
+    }
+  }
   /** 单击：原位→随机点1→随机点2→复位（不做长按拖动：系统长按会弹 AI 快捷方式，冲突） */
   private craneOnTap(): void {
     if (this.craneFlying) {
@@ -864,13 +896,15 @@ struct ConnectPage {
         .width(40)
         .height(40)
         .objectFit(ImageFit.Contain)
+        // Image 组件 API10+ 默认 draggable=true：长按后系统会把图片拖出一个副本（原图还在 → 两只纸鹤残影）；关掉
+        .draggable(false)
         .position({ x: this.craneX, y: this.craneY })
         .rotate({ angle: this.craneRot })
         .scale({ x: this.craneScale, y: this.craneScale })
         .zIndex(60)
         .accessibilityText('鹤觅图标')
-        .onClick(() => {
-          this.craneOnTap();
+        .onTouch((e: TouchEvent) => {
+          this.craneOnTouchLight(e);
         })
     }
 
@@ -1189,6 +1223,10 @@ struct ConnectPage {
       AppStorage.SetOrCreate('hermes.connRunning', this.gatewayRunning);
       // 统一出口：连接主页检测到网关未运行 → 写入全局标记，对话主页/会话内不再自动刷新去反复探网
       AppStorage.SetOrCreate('hermes.gwDown', !this.gatewayRunning);
+      // 网关状态是第一关：网关未运行则全局连接状态直接置未连接（不再残留上次的「连接中」）
+      if (!this.gatewayRunning) {
+        AppStorage.SetOrCreate('hermes.linkState', 'off');
+      }
     }
   }
 
@@ -1421,22 +1459,31 @@ struct ConnectPage {
   }
 
   /** M68：点已收藏项 → 回填三个输入框并直接连接，成功后进对话主页 */
+  /** 网关未运行时，连接状态一律按未连接显示（网关状态是连接状态的第一关） */
+  private effLink(): string {
+    if (this.statusProbed && !this.gatewayRunning) {
+      return 'off';
+    }
+    return this.linkState;
+  }
+
   /** M211：连接状态文案（hermes.linkState：ok/warn/connecting/off） */
   private linkStateLabel(): string {
-    if (this.linkState === 'ok') {
+    const ls = this.effLink();
+    if (ls === 'ok') {
       return '已连接';
     }
-    if (this.linkState === 'off') {
+    if (ls === 'off') {
       return '未连接';
     }
     return '连接中';
   }
 
   private linkStateColor(): string {
-    if (this.linkState === 'ok') {
+    if (this.effLink() === 'ok') {
       return this.dark ? '#22C55E' : '#15803D';
     }
-    if (this.linkState === 'off') {
+    if (this.effLink() === 'off') {
       return this.dark ? '#9CA3AF' : '#6B7280';
     }
     return this.dark ? '#F59E0B' : '#B45309';
@@ -1473,9 +1520,29 @@ struct ConnectPage {
   }
 
   private async doConnect(): Promise<void> {
+    // M225：先分项校验输入，直接指出是地址/端口问题还是账号密码没填
+    const hostRaw = this.hostText.trim();
+    if (hostRaw.length === 0) {
+      this.setStatus('请填写服务器地址（局域网填 IP，如 192.168.1.8）', true);
+      return;
+    }
+    const pRaw = this.portText.trim().length > 0 ? this.portText.trim() : '9120';
+    const pNum = Number(pRaw);
+    if (!/^\d+$/.test(pRaw) || isNaN(pNum) || pNum <= 0 || pNum > 65535) {
+      this.setStatus('端口号无效：应为 1–65535 之间的数字', true);
+      return;
+    }
+    if (this.username.trim().length === 0) {
+      this.setStatus('请填写账户（用户名）', true);
+      return;
+    }
+    if (this.password.length === 0) {
+      this.setStatus('请填写密码', true);
+      return;
+    }
     const server = this.buildServer();
-    if (server.length === 0 || this.username.length === 0 || this.password.length === 0) {
-      this.setStatus('请填写地址、端口、账户和密码', true);
+    if (server.length === 0) {
+      this.setStatus('服务器地址格式不正确，请检查后重试', true);
       return;
     }
     // M170 传输安全：公网明文 HTTP 直接拒绝；私网明文需用户明确确认一次
@@ -1512,7 +1579,22 @@ struct ConnectPage {
       const client = new ApiClient(server, '');
       const st = await client.status();
       if (!st.ok) {
-        this.setStatus('服务器无响应（探活失败）', true);
+        // M225：地址/端口类错误分类——404=端口能通但不是网关；其它非 200=服务器返回异常
+        if (st.httpCode === 404) {
+          this.setStatus(NET_NOT_GATEWAY_MSG, true);
+        } else if (st.httpCode === 0) {
+          this.setStatus('服务器无响应：请检查地址、端口是否正确', true);
+        } else {
+          this.setStatus('服务器返回异常（HTTP ' + st.httpCode + '）：请检查地址和端口', true);
+        }
+        return;
+      }
+      if (st.version.length === 0) {
+        this.setStatus(NET_NOT_GATEWAY_MSG, true);
+        return;
+      }
+      if (!st.gatewayRunning) {
+        this.setStatus(NET_GW_DOWN_MSG, true);
         return;
       }
       this.setStatus('登录中…', false);

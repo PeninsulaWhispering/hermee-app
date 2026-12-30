@@ -69,3 +69,32 @@ export function friendlyErr(e: Object, fallback: string): string {
     return friendlyNetMessage(fallback);
   }
 }
+/** 连接页错误分类（M225）：地址/端口类 vs 账号密码类，提示到具体环节 */
+export const NET_ADDR_UNRESOLVED_MSG: string = '地址无法解析：请检查服务器地址是否填错（局域网填 IP，如 192.168.1.8）';
+export const NET_PORT_REFUSED_MSG: string = '无法连接服务器：端口可能填错，或网关服务未启动';
+export const NET_BAD_URL_MSG: string = '地址格式不正确：请检查服务器地址（如 192.168.1.8 或 https://域名）';
+export const NET_CONNECT_TIMEOUT_MSG: string = '连接超时：请检查地址、端口是否填对，手机和服务器是否在同一网络';
+export const NET_NOT_GATEWAY_MSG: string = '地址能访问，但不是鹤觅网关：请检查端口是否填错';
+export const NET_GW_DOWN_MSG: string = '已连上服务器，但网关未运行：请先在服务器上启动网关';
+
+/** 底层网络异常（系统 http 错误码/英文文本）→ 分类文案：地址解析 / 端口拒绝 / 地址格式 / 超时 / 证书 / 其它 */
+export function classifyNetError(code: number, msg: string): string {
+  const m: string = msg !== undefined && msg !== null ? msg.toLowerCase() : '';
+  if (isCertErrorText(m)) {
+    return NET_CERT_MSG;
+  }
+  if (code === 2300028 || m.indexOf('timeout') >= 0 || m.indexOf('timed out') >= 0) {
+    return NET_CONNECT_TIMEOUT_MSG;
+  }
+  if (code === 2300006 || m.indexOf('resolve') >= 0 || m.indexOf('unknown host') >= 0 || m.indexOf('no address') >= 0) {
+    return NET_ADDR_UNRESOLVED_MSG;
+  }
+  if (code === 2300007 || m.indexOf('refused') >= 0 || m.indexOf('failed to connect') >= 0
+    || m.indexOf('couldn\'t connect') >= 0) {
+    return NET_PORT_REFUSED_MSG;
+  }
+  if (code === 2300001 || code === 2300003 || m.indexOf('url') >= 0 || m.indexOf('protocol') >= 0) {
+    return NET_BAD_URL_MSG;
+  }
+  return NET_OFFLINE_MSG;
+}

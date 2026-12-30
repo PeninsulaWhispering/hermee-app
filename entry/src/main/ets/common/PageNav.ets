@@ -67,10 +67,16 @@ export async function replaceWithFade(url: string, params?: PageNavParams): Prom
     options.params = params;
   }
   await router.pushUrl(options);
+  const pageName = url.substring(url.lastIndexOf('/') + 1);
   setTimeout(() => {
     try {
       const st = router.getState();
-      if (st !== undefined && st !== null && st.index > 0) {
+      // 只在本页仍在栈顶时收敛栈：若期间又 push 了新页面（如通知点击跳会话页），
+      // 盲目 clear 会把新页面之下的列表页一起清掉，导致返回键直接退出 App
+      const topName = st !== undefined && st !== null && st.name !== undefined ? st.name : '';
+      const topPath = st !== undefined && st !== null && st.path !== undefined ? st.path : '';
+      const onTop = topName === pageName || (topPath.length > 0 && topPath.indexOf(pageName) >= 0);
+      if (st !== undefined && st !== null && st.index > 0 && onTop) {
         router.clear();
       }
     } catch (e) {

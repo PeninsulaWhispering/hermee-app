@@ -3,7 +3,7 @@ import hilog from '@ohos.hilog';
 import { StatusInfo, MeInfo, SessionInfo, MessageRow, LoginResult, ApiError } from '../model/Types';
 import { AuthManager } from './AuthManager';
 import { hostOf, isPrivateHost, transportVerdict } from './Transport';
-import { NET_OFFLINE_MSG, NET_CERT_MSG, NET_TIMEOUT_MSG, isCertErrorText } from '../common/NetErr';
+import { NET_OFFLINE_MSG, NET_CERT_MSG, NET_TIMEOUT_MSG, isCertErrorText, classifyNetError } from '../common/NetErr';
 
 /**
  * M131：/api/model/options 的 provider/model 行（对应网关 contracts ModelOptionProvider + ModelCapabilities / ModelPricing）。
@@ -245,15 +245,10 @@ async function requestRaw(url: string, method: string, cookie: string,
     };
   } catch (e) {
     const err = e as BusinessErrorLike;
-    // M213：TLS 证书不受信任 → 友好提示（不跳过校验）；其余底层英文超时统一收敛为中文断网提示
-    if (err !== undefined && err !== null && err.message !== undefined && isCertErrorText(err.message)) {
-      throw new ApiError(0, NET_CERT_MSG);
-    }
-    // M217：超时单独给文案（原来超时也报「网络连接已断开」，误导）
-    if (isTimeoutError(err)) {
-      throw new ApiError(0, NET_TIMEOUT_MSG);
-    }
-    throw new ApiError(0, NET_OFFLINE_MSG);
+    // M225：按系统错误码/文本细分——地址解析失败 / 端口拒绝(服务未起) / 地址格式 / 超时 / 证书 / 其它断网
+    const code: number = err !== undefined && err !== null && err.code !== undefined ? err.code as number : 0;
+    const msg: string = err !== undefined && err !== null && err.message !== undefined ? err.message : '';
+    throw new ApiError(0, classifyNetError(code, msg));
   } finally {
     client.destroy();
   }
@@ -430,7 +425,8 @@ export class ApiClient {
       authRequired: o['auth_required'] === true,
       gatewayRunning: o['gateway_running'] === undefined || o['gateway_running'] === null
         || o['gateway_running'] === true,
-      ok: r.code === 200
+      ok: r.code === 200,
+      httpCode: r.code
     };
     return info;
   }
@@ -461,10 +457,19 @@ export class ApiClient {
     if (r.code === 401) {
       return { ok: false, code: 401, message: '用户名或密码错误' };
     }
+    if (r.code === 403) {
+      return { ok: false, code: 403, message: '账号被禁止登录（HTTP 403）' };
+    }
+    if (r.code === 404) {
+      return { ok: false, code: 404, message: '网关地址不对：登录接口不存在（HTTP 404），请检查地址和端口' };
+    }
     if (r.code === 429) {
       return { ok: false, code: 429, message: '尝试过于频繁，请稍后再试' };
     }
-    return { ok: false, code: r.code, message: '登录失败 HTTP ' + r.code };
+    if (r.code >= 500) {
+      return { ok: false, code: r.code, message: '网关内部错误（HTTP ' + r.code + '），请稍后重试' };
+    }
+    return { ok: false, code: r.code, message: '登录失败（HTTP ' + r.code + '）' };
   }
 
   /** GET /api/auth/me */
