@@ -119,7 +119,7 @@ struct ConnectPage {
   @State scanSheet: boolean = false;
   private ctx: common.Context | null = null;
 
-  // ===== M224 彩蛋：品牌折纸鹤单击飞行/悬停、长按拖动、单击复位 =====
+  // ===== M224 彩蛋：品牌折纸鹤单击飞行/悬停，第 3 次单击复位 =====
   /** 页面根容器（Stack）全局坐标与尺寸（vp），用于换算叠加层位置 */
   private craneRootX: number = 0;
   private craneRootY: number = 0;
@@ -134,16 +134,6 @@ struct ConnectPage {
   /** 0=原位；1=已飞第一个随机点；2=已飞第二个随机点；再点一次复位 */
   private craneStage: number = 0;
   /** 长按/拖动过 → 下一次单击直接复位 */
-  private craneAfterDrag: boolean = false;
-  /** onTouch 手动识别单击/长按/拖动（GestureGroup Sequence 的 Pan 在长按后不回调，改用原始触摸事件） */
-  private craneLongTimer: number = -1;
-  private craneTouchAt: number = 0;
-  private craneTouchX: number = 0;
-  private craneTouchY: number = 0;
-  private craneGrabDX: number = 0;
-  private craneGrabDY: number = 0;
-  private craneTouchMoved: boolean = false;
-  private craneTouchLong: boolean = false;
   @State craneReady: boolean = false;
   @State craneMoved: boolean = false;
   @State craneX: number = 0;
@@ -255,7 +245,6 @@ struct ConnectPage {
   }
 
   aboutToDisappear(): void {
-    this.craneCancelLongTimer();
     this.craneStopFlight();
   }
 
@@ -405,11 +394,9 @@ struct ConnectPage {
       return;
     }
     this.craneStage = 0;
-    this.craneAfterDrag = false;
     this.craneFlyTo(hx, hy, 820, () => {
       this.craneMoved = false;
       this.craneStage = 0;
-      this.craneAfterDrag = false;
       this.craneX = hx;
       this.craneY = hy;
     });
@@ -417,12 +404,9 @@ struct ConnectPage {
 
   /** 立即复位（切页返回/异常兜底） */
   private craneHardReset(): void {
-    this.craneCancelLongTimer();
-    this.craneTouchLong = false;
     this.craneStopFlight();
     this.craneMoved = false;
     this.craneStage = 0;
-    this.craneAfterDrag = false;
     this.craneRot = 0;
     this.craneScale = 1;
     if (this.craneHomeGX >= 0 && this.craneHomeGY >= 0) {
@@ -431,7 +415,7 @@ struct ConnectPage {
     }
   }
 
-  /** 单击：原位→随机点1→随机点2→复位；长按拖动后单击→复位 */
+  /** 单击：原位→随机点1→随机点2→复位（不做长按拖动：系统长按会弹 AI 快捷方式，冲突） */
   private craneOnTap(): void {
     if (this.craneFlying) {
       return;
@@ -440,13 +424,8 @@ struct ConnectPage {
       const t = this.cranePickTarget();
       this.craneStage = 1;
       this.craneMoved = true;
-      this.craneAfterDrag = false;
       this.craneFlyTo(t[0], t[1], 1050, () => {
       });
-      return;
-    }
-    if (this.craneAfterDrag) {
-      this.craneFlyHome();
       return;
     }
     if (this.craneStage === 1) {
@@ -457,75 +436,6 @@ struct ConnectPage {
       return;
     }
     this.craneFlyHome();
-  }
-
-  /** 拖动跟手：直接定位到目标坐标，限制在页面范围内 */
-  private craneDragTo(nx0: number, ny0: number): void {
-    const size = 40;
-    const nx = Math.max(0, Math.min(this.cranePageW - size, nx0));
-    const ny = Math.max(0, Math.min(this.cranePageH - size, ny0));
-    this.craneX = nx;
-    this.craneY = ny;
-  }
-
-  private craneCancelLongTimer(): void {
-    if (this.craneLongTimer >= 0) {
-      clearTimeout(this.craneLongTimer);
-      this.craneLongTimer = -1;
-    }
-  }
-
-  /** 纸鹤触摸：轻点=单击；按住 420ms 不动=长按（此后可拖动，松手后单击复位）；长按前移动>12vp 视为放弃 */
-  private craneOnTouch(e: TouchEvent): void {
-    const list = e.touches;
-    if (e.type === TouchType.Down) {
-      if (list.length === 0) {
-        return;
-      }
-      const wx = this.craneNum(list[0].windowX) - this.craneRootX;
-      const wy = this.craneNum(list[0].windowY) - this.craneRootY;
-      this.craneTouchX = wx;
-      this.craneTouchY = wy;
-      this.craneGrabDX = this.craneX - wx;
-      this.craneGrabDY = this.craneY - wy;
-      this.craneTouchAt = Date.now();
-      this.craneTouchMoved = false;
-      this.craneTouchLong = false;
-      this.craneCancelLongTimer();
-      this.craneLongTimer = setTimeout(() => {
-        this.craneLongTimer = -1;
-        this.craneStopFlight();
-        this.craneTouchLong = true;
-        this.craneAfterDrag = true;
-        this.craneMoved = true;
-        this.hapticTap();
-      }, 420);
-      return;
-    }
-    if (e.type === TouchType.Move) {
-      if (list.length === 0) {
-        return;
-      }
-      const wx = this.craneNum(list[0].windowX) - this.craneRootX;
-      const wy = this.craneNum(list[0].windowY) - this.craneRootY;
-      if (!this.craneTouchLong) {
-        if (Math.abs(wx - this.craneTouchX) > 12 || Math.abs(wy - this.craneTouchY) > 12) {
-          this.craneCancelLongTimer();
-          this.craneTouchMoved = true;
-        }
-      } else {
-        this.craneDragTo(wx + this.craneGrabDX, wy + this.craneGrabDY);
-      }
-      return;
-    }
-    if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
-      this.craneCancelLongTimer();
-      const wasLong = this.craneTouchLong;
-      this.craneTouchLong = false;
-      if (e.type === TouchType.Up && !wasLong && !this.craneTouchMoved && Date.now() - this.craneTouchAt < 420) {
-        this.craneOnTap();
-      }
-    }
   }
 
   pageTransition(): void {
@@ -948,7 +858,7 @@ struct ConnectPage {
       .hitTestBehavior(HitTestMode.Transparent)
     }
 
-    // M224 彩蛋：折纸鹤叠加层——单击随机飞行悬停（第 3 次复位）、长按拖动、拖动后单击复位
+    // M224 彩蛋：折纸鹤叠加层——单击随机飞行悬停，第 3 次单击复位
     if (this.craneReady) {
       Image($r('app.media.hermeshi_fg'))
         .width(40)
@@ -959,8 +869,8 @@ struct ConnectPage {
         .scale({ x: this.craneScale, y: this.craneScale })
         .zIndex(60)
         .accessibilityText('鹤觅图标')
-        .onTouch((e: TouchEvent) => {
-          this.craneOnTouch(e);
+        .onClick(() => {
+          this.craneOnTap();
         })
     }
 
