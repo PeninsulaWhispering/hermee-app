@@ -4505,7 +4505,8 @@ struct ChatPage {
                           clearTimeout(this.inputHoldTimer);
                         }
                         // M107/M111：空输入框长按 450ms 触发语音；已有文本时长按交还 TextArea 原生行为（文字选择菜单）
-                        if (this.inputText.length === 0) {
+                        // 点进输入框（键盘已弹出、光标已就位）后长按不再抢去录音——那是选词/移动光标的手势；想说话用输入框内右侧麦克风
+                        if (this.inputText.length === 0 && !this.inputFocused) {
                           this.inputHoldTimer = setTimeout(() => {
                             this.inputHoldTimer = -1;
                             this.inputHoldFired = true;
