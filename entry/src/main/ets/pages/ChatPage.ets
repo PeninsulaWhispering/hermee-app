@@ -490,10 +490,29 @@ struct ChatPage {
     }
     if (t === 'approval.settled' || t === 'clarify.settled') {
       const pid = typeof p['prompt_id'] === 'string' ? p['prompt_id'] as string : '';
-      if (this.approval !== null && this.approval!.promptId === pid) {
+      const sameSess = e.sessionId === undefined || e.sessionId === null || e.sessionId.length === 0 || e.sessionId === this.sessionId;
+      if (this.approval !== null && (pid.length === 0 || this.approval!.promptId === pid
+        || (sameSess && t === 'approval.settled'))) {
         this.approval = null;
       }
-      if (this.clarify !== null && this.clarify!.promptId === pid) {
+      if (this.clarify !== null && (pid.length === 0 || this.clarify!.promptId === pid
+        || (sameSess && t === 'clarify.settled'))) {
+        this.clarify = null;
+      }
+      return;
+    }
+    if (t === 'request.cancel') {
+      // 网关撤回未完成的审批/提问请求（例如超时或其它客户端已应答）→ 本端卡片也要收起
+      const rid = typeof p['id'] === 'string' ? p['id'] as string : '';
+      const rmethod = typeof p['method'] === 'string' ? p['method'] as string : '';
+      const sameSess2 = e.sessionId === undefined || e.sessionId === null || e.sessionId.length === 0 || e.sessionId === this.sessionId;
+      if (this.approval !== null && (rmethod === '' || rmethod === 'approval')
+        && (rid.length === 0 || this.approval!.promptId === rid || this.approval!.legacyRequestId === rid || sameSess2)) {
+        this.approval = null;
+      }
+      if (this.clarify !== null && (rmethod === '' || rmethod === 'clarify')
+        && (rid.length === 0 || this.clarify!.promptId === rid || this.clarify!.legacyRequestId === rid || sameSess2)) {
+        cardClarifySettled(this.clarify!.promptId.length > 0 ? this.clarify!.promptId : this.clarify!.legacyRequestId);
         this.clarify = null;
       }
       return;
@@ -4286,10 +4305,32 @@ struct ChatPage {
         // 提问卡（M112：支持批量多题，逐题渲染；选中即时刷新可提交态）
         if (this.clarify !== null) {
           Column() {
+            Row() {
+              Text('助手提问')
+                .fontSize(14 * this.fontScale).fontWeight(FontWeight.Bold).fontColor(this.cMain())
+                .layoutWeight(1)
+              Button('关闭')
+                .fontSize(12 * this.fontScale).height(26).padding({ left: 10, right: 10 })
+                .backgroundColor(this.dark ? '#2E3340' : '#EEF1F5')
+                .fontColor(this.dark ? '#B8BEC9' : '#55606E')
+                .borderRadius(13)
+                .onClick(() => {
+                  if (this.clarify !== null) {
+                    cardClarifySettled(this.clarify!.promptId.length > 0 ? this.clarify!.promptId : this.clarify!.legacyRequestId);
+                  }
+                  this.clarify = null;
+                  this.clarifySelection = new Map();
+                })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
             ForEach(this.clarify!.questions, (q: ClarifyQ, qi: number) => {
               Column() {
-                Text(qi === 0 ? '助手提问' : ('问题 ' + (qi + 1)))
-                  .fontSize(14 * this.fontScale).fontWeight(FontWeight.Bold).fontColor(this.cMain())
+                if (qi > 0) {
+                  Text('问题 ' + (qi + 1))
+                    .fontSize(14 * this.fontScale).fontWeight(FontWeight.Bold).fontColor(this.cMain())
+                }
                 Text(q.question).fontSize(13 * this.fontScale)
                   .fontColor(this.dark ? '#D1D5DB' : '#374151').margin({ top: 4 })
                 ForEach(q.choices, (c: string, i: number) => {
@@ -4297,6 +4338,14 @@ struct ChatPage {
                     Checkbox({ name: this.clarifyKey(q.qid, i) })
                       .select(this.clarifySelection.get(this.clarifyKey(q.qid, i)) === true)
                       .selectedColor(this.cAccent())
+                      .unselectedColor(this.dark ? '#A9BCE3' : '#8497B5')
+                      .mark(this.clarifySelection.get(this.clarifyKey(q.qid, i)) === true ? {
+                        strokeColor: '#FFFFFF',
+                        size: 14 * this.fontScale,
+                        strokeWidth: 2.2
+                      } : null)
+                      .width(18 * this.fontScale)
+                      .height(18 * this.fontScale)
                       .onChange((v: boolean) => {
                         const m: Map<string, boolean> = new Map(this.clarifySelection);
                         if (!q.multiSelect) {
@@ -4308,12 +4357,13 @@ struct ChatPage {
                         this.clarifySelection = m;
                       })
                     Text(c).fontSize(13 * this.fontScale).fontColor(this.dark ? '#D1D5DB' : '#374151')
+                      .lineHeight(18 * this.fontScale)
                       .layoutWeight(1)
                       .margin({ left: 6 })
                   }
                   .width('100%')
                   .alignItems(VerticalAlign.Top)
-                  .margin({ top: 4 })
+                  .margin({ top: 6 })
                 }, (c: string) => c)
               }
               .alignItems(HorizontalAlign.Start)

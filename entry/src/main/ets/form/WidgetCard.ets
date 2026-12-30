@@ -12,12 +12,12 @@ struct WidgetCard {
     Stack({ alignContent: Alignment.BottomEnd }) {
       // 淡化纸鹤水印：融进卡片右下角背景，不挡文字
       Image($r('app.media.hermeshi_fg'))
-        .width(112)
-        .height(112)
+        .width(104)
+        .height(104)
         .objectFit(ImageFit.Contain)
         .opacity(0.13)
         .rotate({ angle: -8 })
-        .offset({ x: 14, y: 12 })
+        .offset({ x: -12, y: -10 })
         .hitTestBehavior(HitTestMode.None)
 
       Column() {
