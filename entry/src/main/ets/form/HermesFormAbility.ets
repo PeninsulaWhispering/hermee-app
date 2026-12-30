@@ -1,5 +1,5 @@
 import { formBindingData, FormExtensionAbility, formInfo, formProvider } from '@kit.FormKit';
-import { Want, common } from '@kit.AbilityKit';
+import { Want, common, bundleManager } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ApiClient } from '../net/HttpClient';
 import { getServer, getCookie, getUsername, getPassword } from '../common/Prefs';
@@ -15,6 +15,7 @@ interface CardData {
   statusText: string;
   todoText: string;
   timeText: string;
+  bundleName: string;
 }
 
 function two(n: number): string {
@@ -28,7 +29,12 @@ function nowHM(): string {
 
 /** 拉取卡片数据：/api/status 判断在线，/api/cron/jobs 统计启用中的例行任务数作为「待办」 */
 async function loadCardData(ctx: common.Context): Promise<CardData> {
-  const out: CardData = { online: false, statusText: '离线', todoText: '待办 --', timeText: nowHM() };
+  const out: CardData = { online: false, statusText: '离线', todoText: '待办 --', timeText: nowHM(), bundleName: '' };
+  try {
+    out.bundleName = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).name;
+  } catch (e) {
+    out.bundleName = '';
+  }
   try {
     const server = await getServer(ctx);
     if (server.length === 0) {
@@ -89,7 +95,13 @@ export default class HermesFormAbility extends FormExtensionAbility {
     const formId = want.parameters !== undefined && want.parameters !== null
       ? want.parameters['ohos.extra.param.key.form_identity'] as string : '';
     hilog.info(DOMAIN, TAG, 'onAddForm ' + formId);
-    const init: CardData = { online: false, statusText: '…', todoText: '待办 --', timeText: '' };
+    let bn = '';
+    try {
+      bn = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).name;
+    } catch (e) {
+      bn = '';
+    }
+    const init: CardData = { online: false, statusText: '…', todoText: '待办 --', timeText: '', bundleName: bn };
     if (formId !== undefined && formId !== null && formId.length > 0) {
       this.refreshLater(formId);
     }
