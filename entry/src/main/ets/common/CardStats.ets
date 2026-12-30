@@ -121,6 +121,20 @@ export function forgetFormId(ctx: common.Context, formId: string): void {
   writeText(ctx, formsPath(ctx), JSON.stringify(ids));
 }
 
+let lastOnline: boolean = false;
+
+function currentOnline(): boolean {
+  const ls = AppStorage.Get<string>('hermes.linkState') ?? '';
+  return ls === 'ok' || ls === 'warn';
+}
+
+/** 连接状态变化时调用：在线状态变了才推一次卡片，避免应用启动瞬间 linkState 未就绪写错 */
+export function noteCardLink(): void {
+  if (currentOnline() !== lastOnline) {
+    flush();
+  }
+}
+
 function hm(): string {
   const d = new Date();
   const h = d.getHours();
@@ -162,8 +176,8 @@ function flush(): void {
   if (ids.length === 0) {
     return;
   }
-  const ls = AppStorage.Get<string>('hermes.linkState') ?? '';
-  const online = ls === 'ok';
+  const online = currentOnline();
+  lastOnline = online;
   const o: Record<string, Object> = {};
   o['online'] = online;
   o['statusText'] = online ? '在线' : '离线';

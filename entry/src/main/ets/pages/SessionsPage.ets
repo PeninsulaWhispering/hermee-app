@@ -15,7 +15,7 @@ import { SessionInfo } from '../model/Types';
 import { AppTheme } from '../common/AppTheme';
 import { takePendingJump } from '../../entryability/EntryAbility';
 import { setUnreadBadge } from '../common/Notifier';
-import { setCardUnread, syncCardStats } from '../common/CardStats';
+import { setCardUnread, syncCardStats, noteCardLink } from '../common/CardStats';
 import { curves } from '@kit.ArkUI';
 
 /** M7批C 第 7 项：超 N 天归入「更早的会话」折叠行（纯客户端分组，不改服务端数据） */
@@ -3538,6 +3538,7 @@ struct SessionsPage {
       const nl = recovering ? 'warn' : 'ok';
       this.link = nl;
       AppStorage.SetOrCreate('hermes.linkState', nl);
+      noteCardLink();
     } else {
       if (this.failStreak === 0) {
         this.failSince = Date.now();
@@ -3548,6 +3549,7 @@ struct SessionsPage {
       const nl = (this.failStreak >= 2 && sustained) ? 'off' : 'warn';
       this.link = nl;
       AppStorage.SetOrCreate('hermes.linkState', nl);
+      noteCardLink();
     }
   }
 
