@@ -865,6 +865,7 @@ struct ConnectPage {
     }
     .width('100%')
     .height('100%')
+    .edgeEffect(EdgeEffect.Spring)
     .align(Alignment.Top)
     }
     .width('100%')
@@ -979,6 +980,8 @@ struct ConnectPage {
             .width('100%')
             .constraintSize({ maxHeight: 360 })
             .scrollBar(BarState.Off)
+            .edgeEffect(EdgeEffect.Spring)
+            .transition(TransitionEffect.OPACITY.animation({ duration: 240, curve: curves.springMotion(0.3, 0.9) }))
           }
           Row({ space: 10 }) {
             Button(this.scanning ? '扫描中…' : (this.lanDevices.length > 0 ? '重新扫描' : '开始扫描'))
@@ -1014,6 +1017,7 @@ struct ConnectPage {
       }
       .width('100%')
       .height('100%')
+      .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: curves.springMotion(0.32, 0.85) }))
     }
 
     // M194：收藏别名重命名弹窗
