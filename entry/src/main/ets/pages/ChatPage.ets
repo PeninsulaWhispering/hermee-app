@@ -4257,17 +4257,17 @@ struct ChatPage {
           .height('100%')
           .justifyContent(FlexAlign.Center)
           // M122：顶部渐隐——列表滚到半截字高时，顶边斜切出的「一小截残缺行」淡入页面底色，不再突兀
+          // M2xx：常显——顶栏底沿与消息区之间始终一层 pageBg 渐变过渡（此前仅滚过首条后才出现，
+          //       停在顶部时顶栏封边/半透明栏底直接接消息区，看起来是一条白条）
           Row()
             .width('100%')
             .constraintSize({ maxWidth: 640 })
-            .height(34)
+            .height(46)
             .linearGradient({
               direction: GradientDirection.Bottom,
               colors: [[this.bgAlpha('FF'), 0], [this.bgAlpha('FF'), 0.3], [this.bgAlpha('00'), 1]]
             })
             .hitTestBehavior(HitTestMode.None)
-            .opacity(this.visFirst > 0 ? 1 : 0)
-            .animation({ duration: 150 })
           }
           }
           // 右下角悬浮「↓ 到底部」按钮

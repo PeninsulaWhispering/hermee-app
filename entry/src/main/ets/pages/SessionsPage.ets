@@ -180,6 +180,8 @@ struct SessionsPage {
       this.link = 'connecting';
       AppStorage.SetOrCreate('hermes.linkState', 'connecting');
     }
+    // 连接页已检出网关未运行 → 不装「connecting」中间态，直接灰灯
+    this.noteGwDown();
     this.bootStarted = true;
     // M73：上电先用内存缓存渲染（切换底部页签回到对话时不再出现加载空白），随后静默刷新
     if (this.sessions.length === 0) {
@@ -281,8 +283,9 @@ struct SessionsPage {
       if (this.ctx === null || this.sessions.length === 0) {
         return;
       }
-      // 统一出口：连接页已检出网关未运行 → 不再自动探网
+      // 统一出口：连接页已检出网关未运行 → 不再自动探网，指示灯落灰
       if (AppStorage.Get<boolean>('hermes.gwDown') === true) {
+        this.noteGwDown();
         return;
       }
       const server = await getServer(this.ctx);
@@ -377,6 +380,9 @@ struct SessionsPage {
   private async pollLoop(gen: number): Promise<void> {
     if (!this.polling || gen !== this.pollGen) {
       return;
+    }
+    if (AppStorage.Get<boolean>('hermes.gwDown') === true) {
+      this.noteGwDown();
     }
     if (!this.heatOpen && !this.selectMode && this.serverLabel.length > 0
       && AppStorage.Get<boolean>('hermes.gwDown') !== true) {
@@ -3281,6 +3287,7 @@ struct SessionsPage {
     // 统一出口：网关未运行（连接页已检出）→ 自动刷新直接返回，不探网；手动下拉/重试仍会真正请求
     if (silent && AppStorage.Get<boolean>('hermes.gwDown') === true) {
       this.loading = false;
+      this.noteGwDown();
       if (this.sessions.length === 0 && this.errorText.length === 0) {
         this.errorText = '网关未运行，请到连接页检查后重试';
       }
@@ -3557,6 +3564,15 @@ struct SessionsPage {
       const nl = (this.failStreak >= 2 && sustained) ? 'off' : 'warn';
       this.link = nl;
       AppStorage.SetOrCreate('hermes.linkState', nl);
+      noteCardLink();
+    }
+  }
+
+  /** 网关未运行（连接页检出 gwDown）→ 指示灯直接落「已断开」灰灯，不再停在中间态棕色 */
+  private noteGwDown(): void {
+    if (AppStorage.Get<boolean>('hermes.gwDown') === true && this.link !== 'off') {
+      this.link = 'off';
+      AppStorage.SetOrCreate('hermes.linkState', 'off');
       noteCardLink();
     }
   }

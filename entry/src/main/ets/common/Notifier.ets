@@ -63,6 +63,30 @@ export async function setUnreadBadge(n: number): Promise<void> {
 export function setAppForeground(v: boolean): void {
   appForeground = v;
   hilog.info(0x0000, TAG, 'appForeground=' + v);
+  if (v) {
+    clearStaleBadge();
+  }
+}
+
+/**
+ * 回前台清一次「通知驱动的假角标」：
+ * 部分桌面（华为/HarmonyOS）对已发布通知自动累计角标——用户读完后退出，后台回合完成时
+ * 发布「回复完成」通知会把图标角标重新顶起来，点开应用应用内未读却是 0（角标≠应用内未读）。
+ * 回前台先清 0，真实未读由会话页加载后按水位重新 sync（forceUnread）。
+ */
+async function clearStaleBadge(): Promise<void> {
+  try {
+    await notificationManager.cancelAll();
+  } catch (e) {
+    const err = e as Error;
+    hilog.warn(0x0000, TAG, 'cancelAll err ' + err.message);
+  }
+  try {
+    await notificationManager.setBadgeNumber(0);
+  } catch (e) {
+    const err = e as Error;
+    hilog.warn(0x0000, TAG, 'badge reset err ' + err.message);
+  }
 }
 
 export function setNotifierBundle(b: string): void {
