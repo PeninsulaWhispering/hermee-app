@@ -2820,16 +2820,30 @@ struct ChatPage {
   private bubbleGroups(): Array<BubbleGroup> {
     const out: Array<BubbleGroup> = [];
     let cur: BubbleGroup | null = null;
+    let lastUserKey = '';
     for (let i = 0; i < this.rows.length; i++) {
       const r = this.rows[i];
       if (r.kind === 'user') {
         cur = null;
         const rows1: Array<ChatRow> = [r];
-        const g: BubbleGroup = { isUser: true, rows: rows1, startIdx: i, running: false } as BubbleGroup;
+        // 回合稳定键：优先用户消息 msgId（服务端持久化后不变），否则文本哈希+ts（流式中尚未入库时）
+        let uk = '';
+        if (r.msgId !== undefined && r.msgId > 0) {
+          uk = 'm' + r.msgId;
+        } else {
+          let h = 0;
+          const s = r.text.substring(0, 24);
+          for (let j = 0; j < s.length; j++) {
+            h = (h * 31 + s.charCodeAt(j)) % 1000003;
+          }
+          uk = 'u' + h + '-' + (r.ts !== undefined ? r.ts : 0);
+        }
+        lastUserKey = uk;
+        const g: BubbleGroup = { isUser: true, rows: rows1, startIdx: i, running: false, turnKey: uk } as BubbleGroup;
         out.push(g);
       } else {
         if (cur === null) {
-          cur = { isUser: false, rows: [], startIdx: i, running: false } as BubbleGroup;
+          cur = { isUser: false, rows: [], startIdx: i, running: false, turnKey: lastUserKey } as BubbleGroup;
           out.push(cur);
         }
         cur.rows.push(r);

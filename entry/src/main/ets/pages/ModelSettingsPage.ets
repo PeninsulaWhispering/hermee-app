@@ -3,10 +3,41 @@ import { VisualFx } from '../common/VisualFx';
 import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import { AppTheme } from '../common/AppTheme';
-import { getServer, getCookie } from '../common/Prefs';
+import { getServer, getCookie, getDefaultEffort, setDefaultEffort } from '../common/Prefs';
 import { ApiClient, ModelOption, FallbackEntry, ModelConfigState, ModelSetResult } from '../net/HttpClient';
 import { curves } from '@kit.ArkUI';
 import { navEnterPushX, navExitPushX, navEnterPopX, navExitPopX, screenWidthVp } from '../common/PageNav';
+
+/** 新会话默认思考深度选项（''=跟随模型默认；canonical reasoning 不含 none，「关闭」由会话内胶囊控制） */
+const DEFAULT_EFFORTS: Array<string> = ['', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as Array<string>;
+
+function effortLabelOf(v: string): string {
+  if (v.length === 0) {
+    return '跟随模型默认';
+  }
+  if (v === 'minimal') {
+    return '极低';
+  }
+  if (v === 'low') {
+    return '低';
+  }
+  if (v === 'medium') {
+    return '中';
+  }
+  if (v === 'high') {
+    return '高';
+  }
+  if (v === 'xhigh') {
+    return '超高';
+  }
+  if (v === 'max') {
+    return '最高';
+  }
+  if (v === 'ultra') {
+    return '极致';
+  }
+  return v;
+}
 
 /** M135：模型设置选择器的行 */
 interface PickerRow {
@@ -31,6 +62,8 @@ struct ModelSettingsPage {
   @State loading: boolean = true;
   @State errText: string = '';
   @State mainModel: string = '';
+  @State defaultEffort: string = '';
+  @State effortOpen: boolean = false;
   @State fallbacks: Array<FallbackEntry> = [];
   @State options: Array<ModelOption> = [];
   @State saving: boolean = false;
@@ -70,7 +103,24 @@ struct ModelSettingsPage {
     const server = await getServer(this.ctx!);
     const cookie = await getCookie(this.ctx!);
     this.client = new ApiClient(server, cookie);
+    try {
+      this.defaultEffort = await getDefaultEffort(this.ctx!);
+    } catch (e) {
+      this.defaultEffort = '';
+    }
     await this.loadAll();
+  }
+
+  private async pickDefaultEffort(v: string): Promise<void> {
+    this.effortOpen = false;
+    try {
+      await setDefaultEffort(this.ctx!, v);
+      this.defaultEffort = v;
+      promptAction.showToast({ message: '新会话默认思考深度：' + effortLabelOf(v), duration: 2000 });
+    } catch (e) {
+      const err = e as Error;
+      promptAction.showToast({ message: '保存失败: ' + err.message, duration: 3000 });
+    }
   }
 
   private async loadAll(): Promise<void> {
@@ -624,6 +674,65 @@ struct ModelSettingsPage {
               .backgroundColor(this.cCard())
               .border({ width: 1, color: this.cBorder() })
               .width('100%')
+              .margin({ bottom: 12 })
+
+              // 思考深度（新会话默认；存本机，创建会话时作为 reasoning 覆盖）
+              Column({ space: 8 }) {
+                Row() {
+                  Column({ space: 2 }) {
+                    Text('思考深度').fontSize(15 * this.fontScale).fontWeight(FontWeight.Bold)
+                      .fontColor(this.cMain())
+                    Text('新会话默认档：' + effortLabelOf(this.defaultEffort))
+                      .fontSize(11.5 * this.fontScale)
+                      .fontColor(this.cSub())
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+                  Text(this.effortOpen ? '▴' : '▾')
+                    .fontSize(14 * this.fontScale)
+                    .fontColor(this.cSub())
+                    .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+                }
+                .width('100%')
+                .onClick(() => {
+                  this.effortOpen = !this.effortOpen;
+                })
+
+                if (this.effortOpen) {
+                  Column({ space: 2 }) {
+                    ForEach(DEFAULT_EFFORTS, (ev: string) => {
+                      Row() {
+                        Text(effortLabelOf(ev))
+                          .fontSize(14 * this.fontScale)
+                          .fontColor(this.defaultEffort === ev ? this.acc : this.cMain())
+                          .layoutWeight(1)
+                        if (this.defaultEffort === ev) {
+                          Text('✓').fontSize(14 * this.fontScale).fontColor(this.acc)
+                        }
+                      }
+                      .width('100%')
+                      .padding({ left: 10, right: 10, top: 9, bottom: 9 })
+                      .borderRadius(10)
+                      .backgroundColor(this.defaultEffort === ev ? (this.dark ? '#22333A' : '#E3F3F0') : Color.Transparent)
+                      .onClick(() => {
+                        this.pickDefaultEffort(ev);
+                      })
+                    }, (ev: string) => ev)
+                  }
+                  .width('100%')
+                  .transition(TransitionEffect.OPACITY.animation({ duration: 240, curve: curves.springMotion(0.3, 0.9) }))
+                }
+
+                Text('新会话默认使用的思考深度档（极低～极致）；「跟随模型默认」时沿用上次会话内胶囊选择的档位')
+                  .fontSize(11.5 * this.fontScale)
+                  .fontColor(this.cSub())
+              }
+              .alignItems(HorizontalAlign.Start)
+              .width('100%')
+              .padding(16)
+              .borderRadius(18)
+              .backgroundColor(this.cCard())
+              .border({ width: 1, color: this.cBorder() })
               .margin({ bottom: 12 })
 
               // 备用模型链

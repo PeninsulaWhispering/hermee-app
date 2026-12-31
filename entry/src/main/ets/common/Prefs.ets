@@ -78,6 +78,16 @@ export async function setServer(context: common.Context, v: string): Promise<voi
   await put(context, 'server', v);
 }
 
+/** 新会话默认思考深度（''=跟随模型默认档；canonical reasoning 不含 none） */
+export async function getDefaultEffort(context: common.Context): Promise<string> {
+  const p = await pref(context);
+  return await p.get('model.default_effort', '') as string;
+}
+
+export async function setDefaultEffort(context: common.Context, v: string): Promise<void> {
+  await put(context, 'model.default_effort', v);
+}
+
 /** 会话 Cookie（等同登录凭据）→ 系统资产存储加密保存 */
 export async function getCookie(context: common.Context): Promise<string> {
   return await getSecret(ALIAS_COOKIE);

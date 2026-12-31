@@ -6,7 +6,7 @@ import common from '@ohos.app.ability.common';
 import promptAction from '@ohos.promptAction';
 import { getServer, getCookie, getUsername, clearSession, getSeenCounts, setSeenCount,
   getArchivedList, setArchivedList, getSidebarView, getFootprint, setFootprint,
-  getFolders, setFolders } from '../common/Prefs';
+  getFolders, setFolders, getDefaultEffort } from '../common/Prefs';
 import { ApiClient, FsEntry } from '../net/HttpClient';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { Gateway } from '../net/Gateway';
@@ -3594,15 +3594,25 @@ struct SessionsPage {
       await g.ensureConnected();
       const p: Record<string, Object> = {};
       p['source'] = 'gui';
-      // §8.5：新会话带会话级覆盖（来自上次胶囊选择；空=不传，跟默认档）
+      // §8.5：新会话带会话级覆盖（模型=上次胶囊选择；空=不传，跟默认档）
       const lp = getLastPick();
       if (lp['model'].length > 0 && lp['provider'].length > 0) {
         p['model'] = lp['model'];
         p['provider'] = lp['provider'];
       }
+      // 思考深度：设置页「新会话默认思考深度」优先；未设置时沿用上次会话内胶囊选择
       // canonical 合同字段是 reasoning（不含 none；「关闭」=省略跟默认档）
-      if (lp['effort'].length > 0 && lp['effort'] !== 'none') {
-        p['reasoning'] = lp['effort'];
+      let eff = '';
+      try {
+        eff = await getDefaultEffort(this.ctx!);
+      } catch (e) {
+        eff = '';
+      }
+      if (eff.length === 0) {
+        eff = lp['effort'];
+      }
+      if (eff.length > 0 && eff !== 'none') {
+        p['reasoning'] = eff;
       }
       const snap = await g.call('session.create', p);
       const sid = typeof snap['session_id'] === 'string' ? snap['session_id'] as string : '';

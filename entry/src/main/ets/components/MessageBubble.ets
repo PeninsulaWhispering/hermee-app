@@ -12,6 +12,31 @@ export interface BubbleGroup {
   rows: Array<ChatRow>;
   startIdx: number;
   running: boolean;
+  /** 回合级稳定键（前置用户消息 msgId/文本哈希），跨流式重建保持不变 */
+  turnKey: string;
+}
+
+/** 思考/工具展开态：存模块级 Map（键=turnKey）。流式期间 ForEach 键变化会重建
+ *  MessageBubble 组件，@State 会被重置——展开状态必须放在组件外才能「展开后不自动折叠」 */
+const processOpenMap: Map<string, boolean> = new Map();
+
+export function bubbleTurnKeyOf(grp: BubbleGroup | null): string {
+  if (grp === null || grp.rows.length === 0) {
+    return '';
+  }
+  if (grp.turnKey !== undefined && grp.turnKey.length > 0) {
+    return grp.turnKey;
+  }
+  const r0 = grp.rows[0];
+  if (r0.msgId !== undefined && r0.msgId > 0) {
+    return 'm' + r0.msgId;
+  }
+  let h = 0;
+  const s = r0.text.substring(0, 24);
+  for (let i = 0; i < s.length; i++) {
+    h = (h * 31 + s.charCodeAt(i)) % 1000003;
+  }
+  return (grp.isUser ? 'u' : 't') + h + '-' + (r0.ts !== undefined ? r0.ts : 0);
 }
 
 /** M123：正文占位——三点脉冲（当前点放大+全亮，其余小+半透明），替代静态「…」 */
@@ -80,7 +105,12 @@ export struct MessageBubble {
   onRetry: (() => void) | null = null;
   onFork: ((msgId: number) => void) | null = null;
   onEditUser: ((startIdx: number) => void) | null = null;
-  @State processOpen: boolean = false;   // 思考/工具折叠区（默认收起）
+  @State processOpen: boolean = false;   // 思考/工具折叠区（默认收起；真实状态存 processOpenMap）
+
+  aboutToAppear(): void {
+    // 组件可能因流式更新被 ForEach 重建（键含 running/collapsed/行数），从模块级 Map 恢复展开态
+    this.processOpen = processOpenMap.get(bubbleTurnKeyOf(this.group)) === true;
+  }
   @State userTimeOpen: boolean = false;  // 轻点用户气泡显示时间（对齐 dsh-go）
 
   /** 组内是否有思考/工具过程行 */
@@ -443,6 +473,10 @@ export struct MessageBubble {
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
           .onClick(() => {
             this.processOpen = !this.processOpen;
+            const tk = bubbleTurnKeyOf(this.group);
+            if (tk.length > 0) {
+              processOpenMap.set(tk, this.processOpen);
+            }
           })
           if (this.processOpen) {
             Column() {
