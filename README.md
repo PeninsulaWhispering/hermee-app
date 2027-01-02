@@ -8,13 +8,13 @@ Hermes 网关的第三方鸿蒙（HarmonyOS）客户端，用 ArkTS 原生编写
 
 ![license](https://img.shields.io/badge/license-Apache--2.0-2b74ff) ![platform](https://img.shields.io/badge/platform-HarmonyOS-2b74ff) ![sdk](https://img.shields.io/badge/SDK-API%2026-555)
 
-![鹤觅 横幅](docs/screenshots/banner.png?v=3)
+![鹤觅 横幅](docs/screenshots/banner.png?v=4)
 
-![界面展示](docs/screenshots/showcase.png?v=3)
+![界面展示](docs/screenshots/showcase.png?v=4)
 
 ## 特色功能
 
-![特色功能](docs/screenshots/features.png?v=4)
+![特色功能](docs/screenshots/features.png?v=5)
 
 - **文件树面板**：浏览网关工作目录，文本、代码与图片点击即可预览
 - **子智能体并行**：一句话把任务拆成几份，多个子智能体同时跑，实时看进度、完成后自动汇总
@@ -88,3 +88,7 @@ INSTALL.md          安装方式说明
 ## 许可证
 
 [Apache License 2.0](LICENSE)。Hermes 及相关名称归其权利人所有；本应用为其第三方客户端。
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=PeninsulaWhispering/hermee-app&type=Date)](https://star-history.com/#PeninsulaWhispering/hermee-app&Date)
