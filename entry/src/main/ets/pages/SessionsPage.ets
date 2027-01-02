@@ -383,6 +383,16 @@ struct SessionsPage {
     }
     if (AppStorage.Get<boolean>('hermes.gwDown') === true) {
       this.noteGwDown();
+      // M203：灰灯自恢复——每轮先做轻量探测，网关回来了就解除 gwDown，
+      // 本轮即走下方正常刷新（此前停在灰灯只能手动去连接页重连）
+      if (this.client !== null) {
+        try {
+          await this.client.sessions(1);
+          AppStorage.SetOrCreate('hermes.gwDown', false);
+        } catch (e) {
+          // 仍不可达：保持灰灯，下一轮继续探测
+        }
+      }
     }
     if (!this.heatOpen && !this.selectMode && this.serverLabel.length > 0
       && AppStorage.Get<boolean>('hermes.gwDown') !== true) {
@@ -3284,14 +3294,20 @@ struct SessionsPage {
     if (this.client === null) {
       return;
     }
-    // 统一出口：网关未运行（连接页已检出）→ 自动刷新直接返回，不探网；手动下拉/重试仍会真正请求
+    // 统一出口：网关未运行（连接页已检出）→ 自动刷新先做轻量恢复探测：
+    // 探测成功（网关已回来）自动解除 gwDown 继续正常刷新；失败保持灰灯，不重探网
     if (silent && AppStorage.Get<boolean>('hermes.gwDown') === true) {
-      this.loading = false;
-      this.noteGwDown();
-      if (this.sessions.length === 0 && this.errorText.length === 0) {
-        this.errorText = '网关未运行，请到连接页检查后重试';
+      try {
+        await this.client.sessions(1);
+        AppStorage.SetOrCreate('hermes.gwDown', false);
+      } catch (e) {
+        this.loading = false;
+        this.noteGwDown();
+        if (this.sessions.length === 0 && this.errorText.length === 0) {
+          this.errorText = '网关未运行，请到连接页检查后重试';
+        }
+        return;
       }
-      return;
     }
     this.loading = this.sessions.length === 0;
     if (!silent) {

@@ -139,7 +139,7 @@ struct ChatPage {
   @State searchTotal: number = 0;
   @State searchCur: number = 0;
   // 批B 第 4 项：相册发图（发送前缩略图可移除）
-  @State pendingImageUri: string = '';
+  @State pendingImageUris: Array<string> = [];   // 待发图片（最多 3 张）
   // M19：输入区增强（+ 菜单 / 全屏编辑 / 斜杠指令面板 / @ 文件引用）
   @State showPlusMenu: boolean = false;
   @State fullEdit: boolean = false;
@@ -2349,10 +2349,17 @@ struct ChatPage {
       const picker = new photoAccessHelper.PhotoViewPicker();
       const opts = new photoAccessHelper.PhotoSelectOptions();
       opts.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
-      opts.maxSelectNumber = 1;
+      // M2xx：多选，连同已挂的最多 3 张
+      const left = 3 - this.pendingImageUris.length;
+      if (left <= 0) {
+        promptAction.showToast({ message: '最多附带 3 张图片', duration: 2000 });
+        return;
+      }
+      opts.maxSelectNumber = left;
       const res = await picker.select(opts);
       if (res.photoUris !== undefined && res.photoUris.length > 0) {
-        this.pendingImageUri = res.photoUris[0];
+        const next = this.pendingImageUris.concat(res.photoUris.slice(0, left));
+        this.pendingImageUris = next.slice(0, 3);
       }
     } catch (e) {
       promptAction.showToast({ message: '选择图片失败', duration: 2000 });
@@ -2360,8 +2367,8 @@ struct ChatPage {
   }
 
   /** 选中图片 → base64（发送时调用）：先缩到最长边 ≤1600 再 JPEG q80 编码，避免原图 5-10MB 超时/超限 */
-  private async readImageBase64(): Promise<string> {
-    const file = fileIo.openSync(this.pendingImageUri, fileIo.OpenMode.READ_ONLY);
+  private async readImageBase64(uri: string): Promise<string> {
+    const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
     try {
       const helper = new util.Base64Helper();
       try {
@@ -2408,7 +2415,7 @@ struct ChatPage {
       };
       const res = await cameraPicker.pick(ctx, [cameraPicker.PickerMediaType.PHOTO], profile);
       if (res.resultCode === 0 && res.resultUri !== undefined && res.resultUri.length > 0) {
-        this.pendingImageUri = res.resultUri;
+        this.pendingImageUris = this.pendingImageUris.concat([res.resultUri]).slice(0, 3);
       }
     } catch (e) {
       promptAction.showToast({ message: '拍照不可用', duration: 2000 });
@@ -2929,7 +2936,7 @@ struct ChatPage {
     const g = getGateway();
     const text = this.inputText.trim();
     // 允许只发图片：有文字 或 有待发图片才继续
-    if (g === null || (text.length === 0 && this.pendingImageUri.length === 0)) {
+    if (g === null || (text.length === 0 && this.pendingImageUris.length === 0)) {
       return;
     }
     // C4：上一次发送未完成时忽略再次点击
@@ -2968,27 +2975,33 @@ struct ChatPage {
       }
     }
     // 图片附件先挂（image.attach_bytes，params 照 protocol/rpc-methods.json）
-    if (this.pendingImageUri.length > 0) {
+    let attachedN = 0;
+    for (const uri of this.pendingImageUris) {
       try {
-        const b64 = await this.readImageBase64();
+        const b64 = await this.readImageBase64(uri);
         const ip: Record<string, Object> = {};
         ip['session_id'] = this.sessionId;
         ip['content_base64'] = b64;
-        ip['filename'] = 'photo-' + Date.now().toString() + '.jpg';
+        ip['filename'] = 'photo-' + Date.now().toString() + '-' + attachedN.toString() + '.jpg';
         ip['ext'] = 'jpg';
         const att = await g.call('image.attach_bytes', ip);
         if (att['attached'] === true) {
-          promptAction.showToast({ message: '图片已附加到本轮', duration: 2000 });
+          attachedN++;
         } else {
           const msg = typeof att['message'] === 'string' ? att['message'] as string : '未知原因';
           promptAction.showToast({ message: '图片附加失败: ' + msg, duration: 3000 });
+          break;
         }
       } catch (e) {
         const err = e as Error;
         promptAction.showToast({ message: '图片读取失败: ' + err.message + '，仅发送文本', duration: 3000 });
+        break;
       }
-      this.pendingImageUri = '';
     }
+    if (attachedN > 0) {
+      promptAction.showToast({ message: '已附加 ' + attachedN.toString() + ' 张图片', duration: 2000 });
+    }
+    this.pendingImageUris = [];
     this.inputText = '';
     this.followBottom = true;
     const shownText = text.length > 0 ? text : '[图片]';
@@ -4457,32 +4470,42 @@ struct ChatPage {
           .width('100%')
           .padding({ left: 14, right: 14, top: 4 })
         }
-        // 待发图片缩略图（发送前可移除）
-        if (this.pendingImageUri.length > 0) {
+        // 待发图片缩略图（最多 3 张，发送前可移除）
+        if (this.pendingImageUris.length > 0) {
           Row({ space: 8 }) {
-            Stack() {
-              Image(this.pendingImageUri)
-                .width(60)
-                .height(60)
-                .borderRadius(8)
-                .objectFit(ImageFit.Cover)
-              Text('×')
-                .fontSize(16)
-                .fontColor('#FFFFFF')
-                .width(28)
-                .height(28)
-                .textAlign(TextAlign.Center)
-                .borderRadius(18)
-                .backgroundColor('#DC2626')
-                .offset({ x: 26, y: -26 })
-                .onClick(() => {
-                  this.pendingImageUri = '';
-                })
-            }
-            Text('图片将随下一条消息发送').fontSize(12).fontColor(this.cSub())
+            ForEach(this.pendingImageUris, (uri: string, idx: number) => {
+              Stack() {
+                Image(uri)
+                  .width(60)
+                  .height(60)
+                  .borderRadius(8)
+                  .objectFit(ImageFit.Cover)
+                Text('×')
+                  .fontSize(16)
+                  .fontColor('#FFFFFF')
+                  .width(28)
+                  .height(28)
+                  .textAlign(TextAlign.Center)
+                  .borderRadius(18)
+                  .backgroundColor('#DC2626')
+                  .offset({ x: 26, y: -26 })
+                  .onClick(() => {
+                    const next: Array<string> = [];
+                    for (let k = 0; k < this.pendingImageUris.length; k++) {
+                      if (k !== idx) {
+                        next.push(this.pendingImageUris[k]);
+                      }
+                    }
+                    this.pendingImageUris = next;
+                  })
+              }
+            }, (uri: string) => uri)
+            Text(this.pendingImageUris.length >= 3 ? '3/3 张' : '图片将随下一条消息发送')
+              .fontSize(12).fontColor(this.cSub())
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 6 })
+          .transition(TransitionEffect.OPACITY.animation({ duration: 240, curve: curves.springMotion(0.3, 0.9) }))
         }
         // M19：/ 指令 与 @ 文件引用 补全面板（输入区上方）
         if (this.showSlash || this.showAt) {

@@ -43,6 +43,9 @@ export async function loadNotifyPrefs(ctx: common.Context): Promise<void> {
   }
 }
 
+/** 应用内真实未读（SessionsPage.syncBadge 维护）；发通知后被桌面重新顶起的角标要用它压回去 */
+let lastKnownBadge: number = 0;
+
 /** 桌面应用图标未读角标（数字小圆点）：传 0 清除；失败静默（部分机型/未开通知时不支持） */
 export async function setUnreadBadge(n: number): Promise<void> {
   let v = Math.floor(n);
@@ -52,11 +55,22 @@ export async function setUnreadBadge(n: number): Promise<void> {
   if (v > 99) {
     v = 99;
   }
+  lastKnownBadge = v;
   try {
     await notificationManager.setBadgeNumber(v);
   } catch (e) {
     const err = e as Error;
     hilog.warn(0x0000, TAG, 'badge err ' + err.message);
+  }
+}
+
+/** 发布通知后回调：部分桌面（华为）发通知会自动给图标角标 +1，与应用内未读数不一致 → 用真实值压回 */
+async function reassertBadge(): Promise<void> {
+  try {
+    await notificationManager.setBadgeNumber(lastKnownBadge);
+  } catch (e) {
+    const err = e as Error;
+    hilog.warn(0x0000, TAG, 'badge reassert err ' + err.message);
   }
 }
 
@@ -218,6 +232,8 @@ export async function notifyTurnEvent(sessionId: string, title: string, text: st
     };
     await notificationManager.publish(request);
     hilog.info(0x0000, TAG, 'published ' + title);
+    // 桌面可能因发布通知自动累计角标 → 立即用应用内真实未读数压回（未读 0 时等于清掉假角标）
+    await reassertBadge();
   } catch (e) {
     const err = e as Error;
     hilog.warn(0x0000, TAG, 'publish err ' + err.message);
